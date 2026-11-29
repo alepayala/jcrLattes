@@ -3130,7 +3130,7 @@ window.JCRDBTools = {
                             <option value="portrait"${this.dbPrintOrientation === 'portrait' ? ' selected' : ''}>🖨️ Retrato</option>
                         </select>`}
                         <button id="refreshBtn" class="btn btn-refresh">🔄 Atualizar Lista</button>
-                        ${isProcessoOnly ? '' : `<button id="exportBtn" class="btn btn-export">📊 Exportar (CSV)</button>`}
+                        ${isProcessoOnly ? '' : `<button id="exportBtn" class="btn btn-export" title="Exporta a tabela em CSV, pronta para o Excel. Com CVs marcados, exporta só os marcados; sem nenhum, a lista inteira.">📊 Exportar (CSV)</button>`}
                         <button id="exportJsonBtn" class="btn btn-export" style="background-color: #f39c12;">📥 Backup (JSON)</button>
                         <button id="importJsonBtn" class="btn btn-export" style="background-color: #8e44ad;">📤 Restaurar (JSON)</button>
                         <input type="file" id="importJsonInput" style="display:none" accept=".json">
@@ -3457,8 +3457,12 @@ window.JCRDBTools = {
         // Attach events directly to avoid Content Security Policy (CSP) inline script errors
         const exportBtn = newTab.document.getElementById('exportBtn');
         if (exportBtn) {
+            // com linhas marcadas na tabela, exporta so elas; sem nenhuma, o banco inteiro
             exportBtn.addEventListener('click', () => {
-                this.exportCSV(newTab);
+                const marcados = Array.from(newTab.document.querySelectorAll('.row-checkbox'))
+                    .filter(cb => cb.checked)
+                    .map(cb => ({ name: cb.getAttribute('data-name'), lattesId: cb.getAttribute('data-lattesid'), processId: cb.getAttribute('data-processid') }));
+                this.exportCSV(newTab, marcados);
             });
         }
 
@@ -7843,48 +7847,94 @@ window.JCRDBTools = {
         }
     },
 
-    exportCSV: async function (targetTab = null) {
+    // Separador do CSV conforme o idioma. O Excel abre o .csv com o "separador de
+    // listas" do sistema, que acompanha o separador decimal: onde o decimal e virgula
+    // (pt-BR, es, de, fr...) a lista usa ponto e virgula; onde e ponto (en-US...), usa
+    // virgula. Com o separador errado o Excel poe a linha inteira numa coluna so.
+    // Devolve { separador, decimal }. Idioma desconhecido: o do navegador; sem Intl,
+    // o padrao brasileiro.
+    _formatoCsv: function (idioma) {
+        let decimal = ',';
+        try {
+            const partes = new Intl.NumberFormat(idioma || undefined).formatToParts(1.5);
+            const d = partes.find(p => p.type === 'decimal');
+            if (d && d.value) decimal = d.value;
+        } catch (e) { /* idioma invalido: fica o padrao */ }
+        return decimal === ',' ? { separador: ';', decimal: ',' } : { separador: ',', decimal: '.' };
+    },
+
+    // O texto do CSV da lista de CVs (sem o BOM): uma linha de titulos e uma por CV,
+    // todos os campos entre aspas. Numeros com casas decimais saem com o separador
+    // decimal do formato, para o Excel os ler como numeros.
+    _csvDosCvs: function (cvs, formato) {
+        const f = formato || this._formatoCsv();
+        // a lista so tem CVs: colunas exclusivas de proposta sairiam sempre vazias
+        // As colunas de link da tabela (ResearcherID, Scholar) tambem ficam de fora: no
+        // CSV vai so o identificador de cada base, junto dos demais.
+        const daTabela = this.METRICS_CONFIG.filter(m =>
+            !['prioridade', 'faixa', 'instituicaoExecutora', 'teamCount', 'reviewCount', 'researcherIdLink', 'googleScholarLink'].includes(m.key));
+        // So no CSV, logo depois do nome: os identificadores do pesquisador em cada
+        // base, sem o endereco. `de` tira o identificador do campo do registro.
+        const achar = (texto, re) => { const r = String(texto || '').match(re); return r ? r[1] : ''; };
+        const identificadores = [
+            { key: 'lattesId', label: 'ID Lattes' },
+            { key: 'orcid', label: 'ORCID' },
+            { key: 'researcherIdLink', label: 'ResearcherID', de: (cv) => achar(cv.researcherIdLink, /\/rid\/([A-Za-z0-9-]+)/) },
+            { key: 'scopusAuthorId', label: 'Scopus ID' },
+            { key: 'googleScholarLink', label: 'Google Scholar ID', de: (cv) => achar(cv.googleScholarLink, /[?&]user=([\w-]+)/) }
+        ];
+        const iNome = daTabela.findIndex(m => m.key === 'name');
+        const colunas = daTabela.slice(0, iNome + 1).concat(identificadores, daTabela.slice(iNome + 1));
+        const campo = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+        const linhas = [colunas.map(m => campo(m.label.replace(/(\r\n|\n|\r)/gm, ' '))).join(f.separador)];
+        (Array.isArray(cvs) ? cvs : []).forEach(cv => {
+            linhas.push(colunas.map(m => {
+                const bruto = m.de ? m.de(cv) : cv[m.key];
+                let val = (bruto !== undefined && bruto !== null) ? String(bruto) : '';
+                // O ID Lattes tem 16 digitos e o Excel so guarda 15: lido como numero, o
+                // ultimo digito vira zero. Na forma ="..." o Excel o mantem como texto.
+                if (m.key === 'lattesId') return /^\d{16}$/.test(val) ? campo(`="${val}"`) : campo('');
+                if (f.decimal !== '.' && /^-?\d+\.\d+$/.test(val)) val = val.replace('.', f.decimal);
+                return campo(val);
+            }).join(f.separador));
+        });
+        return linhas.join('\r\n') + '\r\n';
+    },
+
+    // Exporta a lista de CVs em CSV. `selecionados` (as linhas marcadas na tabela, na
+    // forma de selectedCheckboxData) restringe a exportacao a elas; vazio ou ausente,
+    // sai o banco inteiro.
+    exportCSV: async function (targetTab = null, selecionados = null) {
         const db = await this.getDB();
         if (db.length === 0) {
             this.showAlert("O banco de dados está vazio.", targetTab);
             return;
         }
+        const marcados = Array.isArray(selecionados) ? selecionados : [];
+        // os marcados saem na ordem em que estao na tabela
+        const cvs = marcados.length > 0
+            ? marcados.map(s => db.find(cv => this._mesmoRegistro(cv, s.name, s.lattesId, s.processId))).filter(Boolean)
+            : db;
+        if (cvs.length === 0) {
+            this.showAlert("Nenhum dos CVs selecionados foi encontrado no banco.", targetTab);
+            return;
+        }
 
-        // Using semicolon for Excel compatibility in Brazil
-        let csvContent = "\uFEFF"; // BOM for UTF-8 Excel
-        
-        // getDB() aqui devolve apenas CVs, então colunas exclusivas de Proposta
-        // (prioridade, faixa, executora) sairiam sempre vazias — são omitidas.
-        const csvColumns = this.METRICS_CONFIG.filter(m =>
-            !['prioridade', 'faixa', 'instituicaoExecutora'].includes(m.key));
-
-        // CSV Header
-        csvContent += csvColumns.map(m => m.label.replace(/(\r\n|\n|\r)/gm, " ")).join(';') + "\r\n";
-
-        // CSV Rows
-        db.forEach(cv => {
-            let row = csvColumns.map(m => {
-                let val = cv[m.key] !== undefined ? String(cv[m.key]) : '';
-                // Format decimal numbers for Brazilian Excel
-                if (val.includes('.') && !isNaN(val)) {
-                    val = val.replace('.', ',');
-                }
-                // Escape quotes
-                val = '"' + val.replace(/"/g, '""') + '"';
-                return val;
-            });
-            csvContent += row.join(';') + "\r\n";
-        });
+        const janela = targetTab || window;
+        const idioma = (janela.navigator && janela.navigator.language) || undefined;
+        // BOM: o Excel so le os acentos em UTF-8 com ele
+        const csvContent = "﻿" + this._csvDosCvs(cvs, this._formatoCsv(idioma));
 
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.setAttribute("href", url);
-        link.setAttribute("download", "jcr_lattes_database.csv");
+        link.setAttribute("download", marcados.length > 0 ? "jcr_lattes_selecionados.csv" : "jcr_lattes_database.csv");
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(url), 100);
+        if (marcados.length > 0 && typeof this.showToast === 'function') this.showToast(`CSV com os ${cvs.length} CV(s) selecionado(s).`);
     },
 
     // Campo em que o backup carrega os conteudos que moram fora do registro

@@ -35,7 +35,7 @@ Principais Funcionalidades:
 * Banco de CVs Sempre à Mão: Fixe o JCRLattes na barra do Chrome (ícone de quebra-cabeça → alfinete ao lado de JCRLattes) e abra o banco de dados com um clique no ícone da extensão, de qualquer página, sem precisar estar num currículo.
 * Indicador de Atualização por Currículo: Cada pesquisador na tabela exibe um ícone de status na coluna de ações, com botão direto para abrir o Lattes.
 * Atualização Simplificada (Update): Um botão de atualização rápida permite abrir o currículo Lattes em uma nova aba para reprocessar e sincronizar os dados mais recentes.
-* Backup e Portabilidade: Exporte todo o seu banco de dados em formato JSON para restaurá-lo em outros dispositivos ou exporte os dados tabulados em CSV para análise no Microsoft Excel ou ferramentas estatísticas. Na importação, o sistema compara automaticamente as versões e mantém sempre o registro mais recente.
+* Backup e Portabilidade: Exporte todo o seu banco de dados em formato JSON para restaurá-lo em outros dispositivos ou exporte os dados tabulados em CSV (a lista inteira ou só os currículos marcados, com o separador de colunas do idioma do navegador) para análise no Microsoft Excel ou ferramentas estatísticas. Na importação, o sistema compara automaticamente as versões e mantém sempre o registro mais recente.
 
 3. Análise de Autoria, Patentes, Orientações e Eventos:
 * Análise Avançada de Autoria: Identificação automatizada do papel do pesquisador como Primeiro Autor (1º) em cada publicação.

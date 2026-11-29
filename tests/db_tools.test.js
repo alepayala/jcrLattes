@@ -1605,6 +1605,51 @@ describe('periodo no grupo', () => {
     });
 });
 
+describe('CSV da lista de CVs', () => {
+    test('separador segue o idioma: ponto e virgula onde o decimal e virgula', () => {
+        assert.deepStrictEqual(B._formatoCsv('pt-BR'), { separador: ';', decimal: ',' });
+        assert.deepStrictEqual(B._formatoCsv('de-DE'), { separador: ';', decimal: ',' });
+        assert.deepStrictEqual(B._formatoCsv('en-US'), { separador: ',', decimal: '.' });
+        assert.deepStrictEqual(B._formatoCsv('en-GB'), { separador: ',', decimal: '.' });
+        assert.deepStrictEqual(B._formatoCsv('idioma invalido!'), { separador: ';', decimal: ',' });
+    });
+    test('titulos e campos entre aspas; decimais no formato do idioma', () => {
+        const cvs = [{ name: 'Lins, Ana "Bia"', totalPapers: 12, wosHIndex: 7, customId: 'LAB, X' }];
+        const br = B._csvDosCvs(cvs, B._formatoCsv('pt-BR')).split('\r\n');
+        const us = B._csvDosCvs(cvs, B._formatoCsv('en-US')).split('\r\n');
+        assert.strictEqual(br.length, 3);                      // titulos, um CV, fim
+        assert.ok(br[0].startsWith('"Nome";"ID Lattes";"ORCID";"ResearcherID";"Scopus ID";"Google Scholar ID";"Bolsa";'));
+        assert.ok(us[0].startsWith('"Nome","ID Lattes","ORCID","ResearcherID","Scopus ID","Google Scholar ID","Bolsa",'));
+        assert.ok(!/RID Link|"Scholar"/.test(br[0]));          // as colunas de link nao vao
+        assert.ok(br[1].startsWith('"Lins, Ana ""Bia""";'));
+        assert.ok(us[1].includes('"LAB, X"'));                 // virgula dentro do campo nao quebra
+        assert.strictEqual(br[0].split('";"').length, br[1].split('";"').length);
+    });
+    test('ID Lattes sai como texto para o Excel (16 digitos nao cabem num numero) e o ORCID como esta', () => {
+        const linha = (cv) => B._csvDosCvs([cv], B._formatoCsv('pt-BR')).split('\r\n')[1];
+        assert.ok(linha({ name: 'Ana', lattesId: '1234567890123456', orcid: '0000-0002-1825-0097' })
+            .startsWith('"Ana";"=""1234567890123456""' + '";"0000-0002-1825-0097";'));
+        assert.ok(linha({ name: 'Ana' }).startsWith('"Ana";"";"";"";"";"";'));
+        assert.ok(linha({ name: 'Ana', lattesId: 'K123' }).startsWith('"Ana";"";'));
+    });
+    test('ResearcherID, Scopus e Google Scholar: so o identificador, sem o endereco', () => {
+        const linha = (cv) => B._csvDosCvs([cv], B._formatoCsv('pt-BR')).split('\r\n')[1];
+        const l = linha({ name: 'Ana', researcherIdLink: 'http://www.researcherid.com/rid/X-0000-2000',
+            scopusAuthorId: '57194701676', googleScholarLink: 'https://scholar.google.com/citations?hl=pt-BR&user=AbC_d-9EAAAJ' });
+        assert.ok(l.startsWith('"Ana";"";"";"X-0000-2000";"57194701676";"AbC_d-9EAAAJ";'));
+        assert.ok(!/http/.test(l));
+        // endereco que nao traz o identificador: celula vazia
+        assert.ok(linha({ name: 'Ana', researcherIdLink: 'http://exemplo.org/', googleScholarLink: 'https://scholar.google.com/' })
+            .startsWith('"Ana";"";"";"";"";"";'));
+    });
+    test('numero decimal usa virgula so onde o idioma usa', () => {
+        const cvs = [{ name: 'Ana', totalPapers: '3.5', customId: 'v1.2.3' }];
+        assert.ok(B._csvDosCvs(cvs, B._formatoCsv('pt-BR')).includes('"3,5"'));
+        assert.ok(B._csvDosCvs(cvs, B._formatoCsv('en-US')).includes('"3.5"'));
+        assert.ok(B._csvDosCvs(cvs, B._formatoCsv('pt-BR')).includes('"v1.2.3"'));   // nao e numero
+    });
+});
+
 describe('_idsOrdenados', () => {
     test('IDs de um CV em ordem alfabetica, sem repeticao nem espacos sobrando', () => {
         assert.strictEqual(B._idsOrdenados('PPG, LAB,  ALFA ,LAB'), 'ALFA, LAB, PPG');
