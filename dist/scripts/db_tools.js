@@ -7313,6 +7313,9 @@ window.JCRDBTools = {
             // do banco de CVs ninguem a tem, e a coluna nao aparece; no lugar fica uma
             // coluna vazia que so absorve a largura que sobra.
             const temInstituicao = gente.some(g => g.instituicao);
+            // So a equipe de uma proposta tem coordenador; na matriz do banco de CVs a
+            // legenda nao fala dele.
+            const temCoordenador = gente.some(g => g.coordenador);
 
             // realce do coordenador: linha e coluna dele, para o cruzamento ficar obvio
             const FUNDO_COORD = '#FFF8E1';
@@ -7361,10 +7364,10 @@ window.JCRDBTools = {
                     ${n} pesquisadores — ${r.pares} de ${totalPares} pares com artigo em comum (${periodo})${r.grupos > 1 ? `, em <strong>${r.grupos}</strong> grupos de colaboração` : ''}.
                     ${manual
                         ? 'As linhas estão na ordem definida à mão pelas setas; o traço horizontal separa vizinhos de grupos de colaboração diferentes. <button type="button" id="btn-coautoria-ordem-auto" class="no-print" style="padding: 0 6px; cursor: pointer; border-radius: 3px; border: 1px solid #ccc; background: #fff; font-size: 0.95em;">Restaurar ordem automática</button>'
-                        : 'As linhas estão agrupadas por colaboração: cada grupo reúne quem publica muito mais entre si do que com os demais, e dentro dele quem mais publica junto fica em linhas vizinhas. O traço horizontal separa um grupo do seguinte; quem não tem coautoria com ninguém vai para o fim. O coordenador, quando há um, abre a matriz. Use as setas ao lado do nome para reorganizar.'}
+                        : 'As linhas estão agrupadas por colaboração: cada grupo reúne quem publica muito mais entre si do que com os demais, e dentro dele quem mais publica junto fica em linhas vizinhas. O traço horizontal separa um grupo do seguinte; quem não tem coautoria com ninguém vai para o fim.' + (temCoordenador ? ' O coordenador abre a matriz.' : '') + ' Use as setas ao lado do nome para reorganizar.'}
                     Contados por DOI e, na falta dele, por título e ano; o artigo sem DOI num currículo é reconhecido quando um coautor o informa com o mesmo título e ano. Técnicos e alunos ficam de fora.
                     ${r.pares === 0 ? '<strong style="color:#E65100;">Nenhuma coautoria encontrada entre os currículos disponíveis.</strong>' : ''}
-                    <button type="button" id="btn-coautoria-inteira" class="no-print" title="Abre a matriz numa janela sobre a página, reduzida para caber inteira na tela, sem rolagem horizontal" style="margin-left: 6px; padding: 0 8px; cursor: pointer; border-radius: 3px; border: 1px solid #90CAF9; background: #E3F2FD; color: #0D47A1; font-size: 0.95em;">⤢ Ver a matriz inteira</button>
+                    <div class="no-print" style="margin-top: 8px;"><button type="button" id="btn-coautoria-inteira" class="no-print" title="Abre a matriz numa janela sobre a página, reduzida para caber inteira na tela, sem rolagem horizontal" style="padding: 5px 14px; cursor: pointer; border-radius: 4px; border: 1px solid #1565C0; background: #1565C0; color: #fff; font-size: 1em; font-weight: bold;">⤢ Ver a matriz inteira</button></div>
                 </div>
                 <table id="tabela-coautoria" style="border-collapse: collapse; font-size: 0.9em; width: 100%; table-layout: auto;">
                     <thead>
