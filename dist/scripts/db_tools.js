@@ -171,36 +171,66 @@ window.JCRDBTools = {
         }).join('');
     },
 
-    // Pergunta o periodo de participacao num grupo ao atribuir um ID a UM CV. Abre
-    // com "toda a carreira" marcado e o OK em foco: Enter aceita o caso comum. Desmarcar
-    // libera inicio e fim (fim vazio = ate hoje). Resolve com o periodo, ou null para a
-    // carreira toda (Esc e clicar fora tambem).
+    // Pergunta o periodo de participacao num grupo ao atribuir um ID a UM CV. Cada ponta
+    // tem duas opcoes: o inicio e "desde o inicio da carreira" ou "a partir de <ano>";
+    // o fim e "ate hoje" ou "ate <ano>". Abre com a carreira toda marcada (a menos que
+    // ja haja um periodo) e o OK em foco: Enter aceita o caso comum. Digitar um ano
+    // marca a opcao dele. Resolve com o periodo ({inicio, fim}, null na ponta aberta),
+    // ou null para a carreira toda (Esc e clicar fora tambem).
     _perguntarPeriodoNoGrupo: function (janela, id, atual) {
         const doc = janela.document;
         const anoAtual = new Date().getFullYear();
+        const temIni = !!(atual && atual.inicio !== null), temFim = !!(atual && atual.fim !== null);
         return new Promise((resolve) => {
             const fundo = doc.createElement('div');
             fundo.style.cssText = 'position: fixed; inset: 0; z-index: 2147483000; background: rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; font-family: inherit;';
+            const linha = 'display: flex; align-items: center; gap: 6px; cursor: pointer; margin: 3px 0; white-space: nowrap;';
+            const ano = 'width: 72px; padding: 3px;';
             fundo.innerHTML = `
-                <form style="background: #fff; color: #333; border-radius: 8px; padding: 16px 18px; width: min(380px, 92vw); box-shadow: 0 8px 30px rgba(0,0,0,0.3); font-size: 14px;">
+                <form style="background: #fff; color: #333; border-radius: 8px; padding: 16px 18px; width: min(400px, 92vw); box-shadow: 0 8px 30px rgba(0,0,0,0.3); font-size: 14px;">
                     <h3 style="margin: 0 0 4px; font-size: 1.05em; color: #1565C0;">Período no grupo ${this._esc(id)}</h3>
                     <div style="color: #777; font-size: 0.85em; margin-bottom: 12px;">O relatório do grupo conta só a produção deste pesquisador dentro do período.</div>
-                    <label style="display: block; cursor: pointer; margin-bottom: 10px;"><input type="checkbox" data-campo="toda"${atual ? '' : ' checked'}> Toda a carreira</label>
-                    <div style="display: flex; gap: 12px; align-items: center;">
-                        <label>Início <input type="number" data-campo="inicio" min="1950" max="${anoAtual + 1}" placeholder="ano" value="${atual && atual.inicio !== null ? atual.inicio : ''}" style="width: 72px; padding: 3px;"></label>
-                        <label>Fim <input type="number" data-campo="fim" min="1950" max="${anoAtual + 1}" placeholder="hoje" value="${atual && atual.fim !== null ? atual.fim : ''}" style="width: 72px; padding: 3px;"></label>
+                    <div style="display: grid; grid-template-columns: 1fr; gap: 8px;">
+                        <fieldset style="border: 1px solid #E3F2FD; border-radius: 4px; padding: 6px 10px; margin: 0;">
+                            <legend style="color: #1565C0; font-size: 0.85em; padding: 0 4px;">Início</legend>
+                            <label style="${linha}"><input type="radio" name="jcr-periodo-ini" data-campo="iniCarreira"${temIni ? '' : ' checked'}> Desde o início da carreira</label>
+                            <label style="${linha}"><input type="radio" name="jcr-periodo-ini" data-campo="iniAno"${temIni ? ' checked' : ''}> A partir de <input type="number" data-campo="inicio" min="1900" max="${anoAtual + 1}" placeholder="ano" value="${temIni ? atual.inicio : ''}" style="${ano}"></label>
+                        </fieldset>
+                        <fieldset style="border: 1px solid #E3F2FD; border-radius: 4px; padding: 6px 10px; margin: 0;">
+                            <legend style="color: #1565C0; font-size: 0.85em; padding: 0 4px;">Fim</legend>
+                            <label style="${linha}"><input type="radio" name="jcr-periodo-fim" data-campo="fimHoje"${temFim ? '' : ' checked'}> Até hoje</label>
+                            <label style="${linha}"><input type="radio" name="jcr-periodo-fim" data-campo="fimAno"${temFim ? ' checked' : ''}> Até <input type="number" data-campo="fim" min="1900" max="${anoAtual + 1}" placeholder="ano" value="${temFim ? atual.fim : ''}" style="${ano}"></label>
+                        </fieldset>
                     </div>
-                    <div data-campo="erro" style="color: #C62828; font-size: 0.85em; margin-top: 6px; min-height: 1em;"></div>
-                    <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+                    <div data-campo="resumo" style="color: #0D47A1; font-size: 0.9em; margin-top: 10px; font-weight: bold;"></div>
+                    <div data-campo="erro" style="color: #C62828; font-size: 0.85em; margin-top: 4px; min-height: 1em;"></div>
+                    <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
                         <button type="submit" data-campo="ok" style="padding: 6px 22px; border: none; background: #1565C0; color: #fff; border-radius: 4px; cursor: pointer; font-weight: bold;">OK</button>
                     </div>
                 </form>`;
             doc.body.appendChild(fundo);
             const campo = (n) => fundo.querySelector(`[data-campo="${n}"]`);
-            const toda = campo('toda'), ini = campo('inicio'), fim = campo('fim'), erro = campo('erro');
-            const ajustar = () => { ini.disabled = fim.disabled = toda.checked; erro.textContent = ''; };
+            const iniAno = campo('iniAno'), fimAno = campo('fimAno'), ini = campo('inicio'), fim = campo('fim');
+            const erro = campo('erro'), resumo = campo('resumo');
+            // o periodo que esta marcado agora (anos invalidos viram ponta aberta)
+            const lido = () => {
+                const a = iniAno.checked ? parseInt(ini.value, 10) : NaN;
+                const b = fimAno.checked ? parseInt(fim.value, 10) : NaN;
+                return { inicio: isNaN(a) ? null : a, fim: isNaN(b) ? null : b };
+            };
+            const ajustar = () => {
+                erro.textContent = '';
+                const p = lido();
+                resumo.textContent = (p.inicio === null && p.fim === null) ? 'Toda a carreira' : this._textoPeriodoNoGrupo(p).replace(/^./, c => c.toUpperCase());
+            };
             ajustar();
-            toda.addEventListener('change', () => { ajustar(); if (!toda.checked) ini.focus(); });
+            // digitar (ou clicar) no ano marca a opcao dele; escolher a opcao leva ao ano
+            [[ini, iniAno], [fim, fimAno]].forEach(([caixa, opcao]) => {
+                caixa.addEventListener('focus', () => { opcao.checked = true; ajustar(); });
+                caixa.addEventListener('input', () => { opcao.checked = true; ajustar(); });
+                opcao.addEventListener('change', () => { if (opcao.checked) caixa.focus(); });
+            });
+            fundo.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener('change', ajustar));
             const terminar = (valor) => {
                 doc.removeEventListener('keydown', aoTeclar, true);
                 fundo.remove();
@@ -211,12 +241,11 @@ window.JCRDBTools = {
             fundo.addEventListener('click', (e) => { if (e.target === fundo) terminar(null); });
             fundo.querySelector('form').addEventListener('submit', (e) => {
                 e.preventDefault();
-                if (toda.checked) { terminar(null); return; }
-                const a = parseInt(ini.value, 10), b = parseInt(fim.value, 10);
-                const p = { inicio: isNaN(a) ? null : a, fim: isNaN(b) ? null : b };
-                if (p.inicio === null && p.fim === null) { erro.textContent = 'Informe o início, o fim, ou marque toda a carreira.'; ini.focus(); return; }
+                const p = lido();
+                if (iniAno.checked && p.inicio === null) { erro.textContent = 'Informe o ano de início, ou marque o início da carreira.'; ini.focus(); return; }
+                if (fimAno.checked && p.fim === null) { erro.textContent = 'Informe o ano final, ou marque "Até hoje".'; fim.focus(); return; }
                 if (p.inicio !== null && p.fim !== null && p.fim < p.inicio) { erro.textContent = 'O fim vem antes do início.'; fim.focus(); return; }
-                terminar(p);
+                terminar((p.inicio === null && p.fim === null) ? null : p);
             });
             campo('ok').focus();
         });
