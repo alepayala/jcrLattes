@@ -14,6 +14,7 @@
  * - wosCitations: Total citations count from Web of Science (extracted from Lattes citations table)
  * - scopusHIndex: H-Index from Scopus (extracted from Lattes citations table)
  * - researcherIdLink: Full URL to the WoS ResearcherID profile
+ * - orcid: ORCID do pesquisador, so o identificador ("0000-0002-1825-0097"); '' se o curriculo nao o informa
  * - ridHIndex: H-Index directly fetched from ResearcherID profile
  * - ridPublications: Total publication count from ResearcherID profile
  * - ridSumOfTimesCited: Total citations count from ResearcherID profile
@@ -1982,6 +1983,9 @@ window.JCRDBTools = {
             fellowshipString: nameLink.fellowshipString || '',
             titulacao: nameLink.titulacao || null,
             researcherIdLink: nameLink.researcherIdLink || '',
+            // ORCID do pesquisador, so o identificador ("0000-0002-1825-0097"); '' se o
+            // curriculo nao o informa
+            orcid: nameLink.orcid || '',
             // perfil no Google Scholar ('' se o curriculo nao traz o endereco). undefined em
             // nameLink = a fonte nao le esse dado (formato antigo): saveCurrentCV mantem o gravado
             googleScholarLink: nameLink.googleScholarLink || '',
@@ -2428,6 +2432,9 @@ window.JCRDBTools = {
                     if (existing[campo] !== undefined && existing[campo] !== null && existing[campo] !== '') this.currentCvData[campo] = existing[campo];
                 });
             }
+
+            // ORCID: uma leitura que nao o trouxe nao apaga o que o banco ja tem
+            if (!this.currentCvData.orcid && existing.orcid) this.currentCvData.orcid = existing.orcid;
 
             // Scopus: mesma regra. O ID so e trocado por uma fonte que o le; as metricas
             // do perfil ficam enquanto o ID for o mesmo e a leitura nova nao trouxer outras.
@@ -5511,13 +5518,32 @@ window.JCRDBTools = {
             ` | JCR: ${jcrHidden.length === 0 ? 'todas as faixas' : 'oculto — ' + jcrHidden.join(', ')}` +
             ` | Autoria: ${authHidden.length === 0 ? 'todos' : 'oculto — ' + authHidden.join(', ')}`;
 
+        // Linhas do cabecalho, embaixo do nome: a bolsa vigente; os identificadores
+        // (ID Lattes · ORCID); a data da sincronizacao. Bolsa e identificadores so no
+        // relatorio de um pesquisador, e cada um so quando existe. A bolsa sai por
+        // extenso quando o curriculo a deu assim; senao, "Bolsa: <sigla>".
+        const linhasDoCabecalho = [];
+        if (!cvData.name.startsWith('Grupo:')) {
+            const sigla = String(cvData.fellowshipString || '').trim();
+            const temBolsa = !!sigla && sigla !== '-';
+            const porExtenso = temBolsa ? String(cvData.fellowshipText || '').trim() : '';
+            if (temBolsa) linhasDoCabecalho.push(`<span title="${this._esc(sigla)}">${this._esc(porExtenso || 'Bolsa: ' + sigla)}</span>`);
+            const elo = 'target="_blank" rel="noopener" style="color: #1565C0; text-decoration: none;"';
+            const ids = [];
+            if (cvData.lattesId) ids.push(`ID Lattes: <a href="${this._esc(this._linkLattes(cvData) || '#')}" ${elo}>${this._esc(cvData.lattesId)}</a>`);
+            const orcid = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(String(cvData.orcid || '')) ? cvData.orcid : '';
+            if (orcid) ids.push(`ORCID: <a href="https://orcid.org/${orcid}" ${elo}>${orcid}</a>`);
+            if (ids.length) linhasDoCabecalho.push(ids.join(' &nbsp;&middot;&nbsp; '));
+        }
+        linhasDoCabecalho.push(`Sincronizado em: ${new Date(cvData.dateAdded).toLocaleDateString()}`);
+
         const headerHTML = `
             <div style="background: ${COLORS.backgroundSubHeader}; padding: 15px; border-bottom: 1px solid ${COLORS.border}; margin-bottom: 15px; border-radius: 8px;">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
                         <h2 style="margin: 0; color: ${COLORS.footerText};">Relatório: ${this._esc(cvData.name)}${cvData._periodoNoGrupo ? ` <span style="font-size: 0.6em; font-weight: normal; color: #666;" title="Aberto a partir do relatório do grupo: só a produção do período de participação">(no grupo: ${this._esc(this._textoPeriodoNoGrupo(cvData._periodoNoGrupo))})</span>` : ''}</h2>
-                        <div style="margin-top: 4px; color: #666; font-size: 0.85em;">
-                            ${(cvData.name.startsWith('Grupo:') || !cvData.lattesId) ? '' : `ID Lattes: <a href="${this._esc(this._linkLattes(cvData) || '#')}" target="_blank" style="color: #1565C0; text-decoration: none;">${this._esc(cvData.lattesId)}</a> &nbsp;&middot;&nbsp; `}Sincronizado em: ${new Date(cvData.dateAdded).toLocaleDateString()}
+                        <div style="margin-top: 4px; color: #666; font-size: 0.85em; line-height: 1.5;">
+                            ${linhasDoCabecalho.map(l => `<div>${l}</div>`).join('')}
                         </div>
                     </div>
                     <div>
@@ -7740,21 +7766,45 @@ window.JCRDBTools = {
         }
 
 
-        // Lista de Publicações e Publicações por Periódico começam recolhidas e só são geradas
-        // sob demanda. Sem isto, imprimir sem antes abri-las manualmente resulta na seção vazia
-        // (só o título, sem lista) — então expandimos e geramos ambas antes de qualquer impressão,
-        // seja pelo botão da página ou por Ctrl+P do navegador.
+        // Impressão. As listas (publicações, orientações, periódicos) começam recolhidas e
+        // só são geradas sob demanda: imprimir sem abri-las daria a seção vazia. Então,
+        // antes de qualquer impressão (botão da página ou Ctrl+P):
+        //  - no relatório de UM pesquisador, TODOS os blocos são abertos, inclusive os
+        //    blocos por ano/categoria dentro das listas;
+        //  - no relatório de grupo, só as duas listas de publicações, como sempre foi.
+        // Depois da impressão, o que estava recolhido volta a ficar recolhido; a abertura
+        // para imprimir não mexe no estado lembrado dos blocos.
         if (newTab && typeof newTab.addEventListener === 'function') {
+            let reabertos = [];
+            const abrir = (conteudo, icone) => {
+                if (!conteudo || conteudo.style.display !== 'none') return;
+                reabertos.push({ conteudo, icone, texto: icone ? icone.textContent : '' });
+                conteudo.style.display = 'block';
+                if (icone) icone.textContent = '[-]';
+            };
             newTab.addEventListener('beforeprint', () => {
-                if (!isPubListGenerated) generatePubList();
-                if (contentPubList) contentPubList.style.display = 'block';
-                const pubIcon = headerPubList && headerPubList.querySelector('.toggle-icon');
-                if (pubIcon) pubIcon.textContent = '[-]';
-
-                if (!isJournalGenerated) generateJournalList();
-                if (contentJournalList) contentJournalList.style.display = 'block';
-                const journalIcon = headerJournalList && headerJournalList.querySelector('.toggle-icon');
-                if (journalIcon) journalIcon.textContent = '[-]';
+                reabertos = [];
+                const todos = !cvData.name.startsWith('Grupo:');
+                doc.querySelectorAll('.collapsible-header').forEach(header => {
+                    const eLista = header === headerPubList || header === headerJournalList;
+                    if (!todos && !eLista) return;
+                    if (header === headerPubList && !isPubListGenerated) generatePubList();
+                    if (header === headerSupList && !isSupListGenerated) generateSupList();
+                    if (header === headerJournalList && !isJournalGenerated) generateJournalList();
+                    abrir(header.nextElementSibling, header.querySelector('.toggle-icon'));
+                });
+                if (todos) {
+                    doc.querySelectorAll('.jcr-bloco-header').forEach(header => {
+                        abrir(header.nextElementSibling, header.querySelector('.y-icon'));
+                    });
+                }
+            });
+            newTab.addEventListener('afterprint', () => {
+                reabertos.forEach(r => {
+                    r.conteudo.style.display = 'none';
+                    if (r.icone) r.icone.textContent = r.texto;
+                });
+                reabertos = [];
             });
         }
 

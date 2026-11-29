@@ -153,6 +153,8 @@
             // o mesmo identificador que os outros leitores gravam
             link: /^\d{16}$/.test(id) ? `http://lattes.cnpq.br/${id}` : '',
             researcherIdLink: wos && /researcherid\.com\/rid\//i.test(wos.txtUriPesquisadorBase || '') ? wos.txtUriPesquisadorBase : '',
+            // ORCID: campo ORCID-ID dos dados gerais (um endereco); guarda so o id
+            orcid: antigo()._orcid(gerais['ORCID-ID'] || doc['ORCID-ID']),
             // perfil no Google Scholar: só quando há um endereço de perfil (no campo
             // próprio ou escrito no argumento); nome solto não serve
             googleScholarLink: scholar ? (pagina()._linkDoScholar(scholar.txtUriPesquisadorBase) || pagina()._linkDoScholar(scholar.txtArgumento)) : '',

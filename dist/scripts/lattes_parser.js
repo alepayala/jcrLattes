@@ -507,6 +507,14 @@
     // Nome, endereço do CV, ResearcherID e bolsa. Tolera as três formas em que o
     // Lattes apresenta o cabeçalho: h2.nome, div.nome (versão de impressão) e, em
     // último caso, o primeiro h2 da página.
+    // ORCID do pesquisador, só o identificador ("0000-0002-1825-0097"), tirado de um
+    // endereço (https://orcid.org/...) ou de um texto ("ORCID: ..."). '' se não houver
+    // um identificador bem formado (quatro grupos de quatro, o último pode acabar em X).
+    function _orcid(texto) {
+        const m = String(texto || '').match(/(?:^|[^\d-])(\d{4}-\d{4}-\d{4}-\d{3}[\dXx])(?![\d-])/);
+        return m ? m[1].toUpperCase() : '';
+    }
+
     function lerIdentificacao(doc) {
         const d = doc || (typeof document !== 'undefined' ? document : null);
         if (!d) return { name: '', link: '' };
@@ -546,7 +554,10 @@
         const ancoraRid = d.querySelector('a[href*="researcherid.com/rid/"]');
         if (ancoraRid) researcherIdLink = ancoraRid.href;
 
-        return { name, link, researcherIdLink, fellowshipText, fellowshipString };
+        const ancoraOrcid = d.querySelector('a[href*="orcid.org/"]');
+        const orcid = ancoraOrcid ? _orcid(ancoraOrcid.getAttribute('href')) : '';
+
+        return { name, link, researcherIdLink, orcid, fellowshipText, fellowshipString };
     }
 
     // Nomes pelos quais o pesquisador assina, usados para achar sua posição na lista
@@ -652,6 +663,7 @@
         lerEventos: lerEventos,
         faixaJcr: _faixaJcr,
         decodificarEntidades: decodificarEntidades,
+        _orcid: _orcid,
         // expostas para teste
         _ehGrandeColaboracao: _ehGrandeColaboracao,
         _anoDoTexto: _anoDoTexto,

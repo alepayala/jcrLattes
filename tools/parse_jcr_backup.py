@@ -77,6 +77,12 @@ class CVData:
         }
 
     @property
+    def orcid(self) -> str:
+        '''ORCID do pesquisador (campo orcid), so o identificador, como
+        "0000-0002-1825-0097"; '' quando o curriculo nao o informa.'''
+        return str(self.raw_data.get('orcid') or '')
+
+    @property
     def scopus_author_id(self) -> str:
         '''Scopus ID do pesquisador (campo scopusAuthorId), tirado do argumento da base
         SCOPUS no curriculo; '' quando o curriculo nao o informa.'''

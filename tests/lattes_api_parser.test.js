@@ -166,6 +166,16 @@ describe('_patentes e _eventos', () => {
     });
 });
 
+describe('ORCID pela API', () => {
+    test('le o ORCID-ID dos dados gerais e guarda so o identificador', () => {
+        const com = (gerais) => API.lerCurriculo({ estrutura: { cvid: '1234567890123456', cvdoc: JSON.stringify({ 'NUMERO-IDENTIFICADOR': '1234567890123456',
+            'DADOS-GERAIS': Object.assign({ 'NOME-COMPLETO': 'Ana Beatriz Lins' }, gerais) }) } }).identificacao.orcid;
+        assert.strictEqual(com({ 'ORCID-ID': 'https://orcid.org/0000-0002-1825-0097' }), '0000-0002-1825-0097');
+        assert.strictEqual(com({ 'ORCID-ID': '' }), '');
+        assert.strictEqual(com({}), '');
+    });
+});
+
 describe('lerCurriculo e buscarCurriculo', () => {
     const bruto = {
         estrutura: { cvid: ID, cvdoc: JSON.stringify({ 'NUMERO-IDENTIFICADOR': ID, 'DADOS-GERAIS': { 'NOME-COMPLETO': 'Ana Beatriz Lins', 'NOME-EM-CITACOES-BIBLIOGRAFICAS': 'LINS, ANA B. M.;LINS, A.' } }) },
@@ -175,7 +185,7 @@ describe('lerCurriculo e buscarCurriculo', () => {
     test('monta o curriculo inteiro; secao ausente vira vazio', () => {
         const r = API.lerCurriculo(bruto);
         assert.deepStrictEqual(r.identificacao, { name: 'Ana Beatriz Lins', link: 'http://lattes.cnpq.br/' + ID,
-            researcherIdLink: 'http://www.researcherid.com/rid/X-0000-2000', googleScholarLink: '', scopusAuthorId: '', fellowshipText: '', fellowshipString: '', fellowshipUnknown: true });
+            researcherIdLink: 'http://www.researcherid.com/rid/X-0000-2000', orcid: '', googleScholarLink: '', scopusAuthorId: '', fellowshipText: '', fellowshipString: '', fellowshipUnknown: true });
         assert.deepStrictEqual(r.apelidos, ['LINS, ANA B. M.', 'LINS, A.']);
     });
     test('bolsa vigente: sigla e categoria do bloco BOLSA, de qualquer modalidade', () => {

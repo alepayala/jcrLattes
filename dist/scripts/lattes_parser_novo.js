@@ -338,6 +338,8 @@
         const link = id ? `http://lattes.cnpq.br/${id}` : '';
 
         const rid = d.querySelector('a[href*="researcherid.com/rid/"]');
+        // ORCID: elo do cartão do pesquisador (https://orcid.org/<id>); guarda só o id
+        const elOrcid = d.querySelector('app-id-card a[href*="orcid.org/"], a[href*="orcid.org/"]');
         // Bolsa vigente: o site a mostra no cartão do pesquisador (p.bolsa-vigente),
         // dado do CNPq. NÃO ler do texto do resumo: ali é texto livre do pesquisador e
         // pode estar desatualizado ou falar de outra coisa. Sem a linha no cartão não dá
@@ -349,6 +351,7 @@
         return {
             name, link,
             researcherIdLink: rid ? rid.href : '',
+            orcid: elOrcid ? antigo()._orcid(elOrcid.getAttribute('href') || elOrcid.textContent) : '',
             // '' quando o pesquisador não pôs o endereço do perfil (só o nome, por exemplo)
             googleScholarLink: lerLinkDoScholar(d),
             // '' quando o argumento do Scopus não traz o ID (nomes de busca, por exemplo)

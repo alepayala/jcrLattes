@@ -239,6 +239,21 @@ describe('_bolsaDoCartao', () => {
     });
 });
 
+describe('_orcid (leitor do formato antigo, usado pelos tres)', () => {
+    const A = require('./helpers/load.js').lattes();
+    test('tira o identificador de um endereco ou de um texto', () => {
+        assert.strictEqual(A._orcid('https://orcid.org/0000-0002-1825-0097'), '0000-0002-1825-0097');
+        assert.strictEqual(A._orcid('http://orcid.org/0000-0001-5109-370x/'), '0000-0001-5109-370X');
+        assert.strictEqual(A._orcid(' ORCID: 0000-0002-1825-0097 '), '0000-0002-1825-0097');
+    });
+    test('sem identificador bem formado, vazio', () => {
+        assert.strictEqual(A._orcid('https://orcid.org/'), '');
+        assert.strictEqual(A._orcid('0000-0002-1825'), '');
+        assert.strictEqual(A._orcid('10000-0002-1825-00975'), '');
+        assert.strictEqual(A._orcid(null), '');
+    });
+});
+
 describe('_idScopusDoArgumento', () => {
     test('AU-ID(...), endereco do perfil ou so o numero', () => {
         assert.strictEqual(N._idScopusDoArgumento('AU-ID(57194701676)'), '57194701676');
