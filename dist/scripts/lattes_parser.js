@@ -557,7 +557,10 @@
         const ancoraOrcid = d.querySelector('a[href*="orcid.org/"]');
         const orcid = ancoraOrcid ? _orcid(ancoraOrcid.getAttribute('href')) : '';
 
-        return { name, link, researcherIdLink, orcid, fellowshipText, fellowshipString };
+        // Formato antigo: a lista de autores de cada artigo vem inteira, entao os
+        // indicadores de autoria calculados a partir dela valem (ver autoriaConfiavel
+        // em report_utils.js).
+        return { name, link, researcherIdLink, orcid, fellowshipText, fellowshipString, lidoNoLattesNovo: false };
     }
 
     // Nomes pelos quais o pesquisador assina, usados para achar sua posição na lista

@@ -811,6 +811,9 @@ describe('_filtrarPublicacoes', () => {
         showHighJcr: true, showMidJcr: true, showLowJcr: true, showNoJcr: true,
         showAuthorFirst: true, showAuthorLast: true, showAuthorOthers: true, showAuthorGc: true,
         targetAuthorRank: 1,
+        // CV lido no formato antigo do Lattes: a lista de autores vem inteira, entao
+        // "ultimo autor" e uma categoria de verdade (ver autoriaConfiavel)
+        autoriaConfiavel: true,
     };
     const est = (extra) => Object.assign({}, tudoLigado, extra || {});
     // publicacao do banco (jif) com 3 autores
@@ -1783,3 +1786,86 @@ describe('carregarCvsPorLista', () => {
     });
 });
 
+// O formato antigo do Lattes ainda está no ar e traz a lista de autores inteira. Os
+// indicadores que dependem dela voltaram a aparecer, mas só nos CVs lidos por ele:
+// num CV do site novo ~30% dos artigos vêm com "et.al" sem ser grande colaboração, e
+// um número calculado sobre essa base enganaria quem não conhece o problema.
+describe('indicadores de autoria: só valem no CV lido no formato antigo', () => {
+    const U = globalThis.JCRReportUtils;
+
+    describe('coluna "Últ. Autor" da tabela do banco', () => {
+        const antigo = { name: 'Ana Lins', lastAuthorCount: 12, lidoNoLattesNovo: false };
+        const novo = { name: 'Bruno Sá', lastAuthorCount: 12, lidoNoLattesNovo: true };
+
+        test('CV do formato antigo mostra o número', () => {
+            assert.strictEqual(B._valorColuna(antigo, 'lastAuthorCount'), 12);
+        });
+
+        test('CV do site novo fica com traço, que não se confunde com zero', () => {
+            assert.strictEqual(B._valorColuna(novo, 'lastAuthorCount'), '—');
+        });
+
+        // Registro gravado antes de a chave existir: a origem sai das publicações.
+        test('sem a chave, um artigo de lista cortada basta para o traço', () => {
+            const cortado = { reference: 'SÁ, B. ; et.al . Titulo. Revista, 2024.', hasEtAl: false };
+            const inteiro = { reference: 'SÁ, B. ; LIMA, C. . Titulo. Revista, 2024.', hasEtAl: false };
+            assert.strictEqual(B._valorColuna({ lastAuthorCount: 9, publications: [inteiro] }, 'lastAuthorCount'), 9);
+            assert.strictEqual(B._valorColuna({ lastAuthorCount: 9, publications: [inteiro, cortado] }, 'lastAuthorCount'), '—');
+        });
+
+        test('o interruptor geral continua por cima', () => {
+            const antes = U.ULTIMO_AUTOR_ATIVO;
+            U.ULTIMO_AUTOR_ATIVO = false;
+            try {
+                assert.strictEqual(B._valorColuna(antigo, 'lastAuthorCount'), '—');
+            } finally { U.ULTIMO_AUTOR_ATIVO = antes; }
+        });
+    });
+
+    describe('filtro de autoria do relatório', () => {
+        const base = {
+            highJcr: 7, lowJcr: 1.5,
+            showHighJcr: true, showMidJcr: true, showLowJcr: true, showNoJcr: true,
+            showAuthorFirst: true, showAuthorLast: true, showAuthorOthers: true, showAuthorGc: true,
+            targetAuthorRank: 1
+        };
+        // 3º de 3 autores: é o último
+        const ultimo = { jif: 3, authorRank: 3, authorCount: 3, hasEtAl: false };
+
+        test('com a lista inteira, o artigo é "último autor"', () => {
+            const est = Object.assign({}, base, { autoriaConfiavel: true, showAuthorLast: false });
+            assert.strictEqual(B._filtrarPublicacoes([ultimo], est).length, 0);
+        });
+
+        test('sem ela, o mesmo artigo cai em "outras posições"', () => {
+            const est = Object.assign({}, base, { autoriaConfiavel: false, showAuthorLast: false });
+            assert.strictEqual(B._filtrarPublicacoes([ultimo], est).length, 1);
+            const semOutros = Object.assign({}, base, { autoriaConfiavel: false, showAuthorOthers: false });
+            assert.strictEqual(B._filtrarPublicacoes([ultimo], semOutros).length, 0);
+        });
+    });
+
+    describe('a chave gravada pelo leitor', () => {
+        const stats = {
+            all: { total: { gcCount: 0, firstAuthorCount: 1, lastAuthorCount: 1, sumAuthors: 3, sumAuthorsNonGc: 3, countNonGc: 1 },
+                   citations: { wos: { hIndex: 0, sum: 0 }, scopus: { hIndex: 0, sum: 0 } },
+                   patents: { total: 0, statusCounts: {} } },
+            supervisions: { raw: [], inCourse: {}, concluded: {} }, patents: [], events: []
+        };
+        const extrair = (nameLink) => {
+            B.extractData(nameLink, stats, [], null);
+            return B.currentCvData;
+        };
+
+        test('cada leitor declara o seu formato e o registro guarda', () => {
+            assert.strictEqual(extrair({ name: 'Ana', link: 'http://lattes.cnpq.br/1111111111111111', lidoNoLattesNovo: false }).lidoNoLattesNovo, false);
+            assert.strictEqual(extrair({ name: 'Ana', link: 'http://lattes.cnpq.br/1111111111111111', lidoNoLattesNovo: true }).lidoNoLattesNovo, true);
+        });
+
+        // Fonte que não declara (esqueleto do piccTools) não inventa a chave: sem ela a
+        // origem continua sendo deduzida das publicações.
+        test('fonte que não declara não grava a chave', () => {
+            assert.ok(!('lidoNoLattesNovo' in extrair({ name: 'Ana', link: 'http://lattes.cnpq.br/1111111111111111' })));
+        });
+    });
+});

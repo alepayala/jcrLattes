@@ -359,7 +359,10 @@
             fellowshipText,
             fellowshipString,
             // quem grava o CV usa isto para não apagar a bolsa que já tem
-            fellowshipUnknown: !fellowshipString
+            fellowshipUnknown: !fellowshipString,
+            // O site novo corta a lista de autores de parte dos artigos ("et.al"): os
+            // indicadores que dependem da lista inteira ficam desligados neste CV.
+            lidoNoLattesNovo: true
         };
     }
 

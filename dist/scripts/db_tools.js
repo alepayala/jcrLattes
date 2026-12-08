@@ -424,8 +424,11 @@ window.JCRDBTools = {
         if (!cv) return '';
         if (key === 'teamCount') return this._contarParticipantes(cv);
         if (key === 'reviewCount') return this._contarPareceres(cv);
-        // "ultimo autor" desligado: a coluna fica, com tracos
-        if (key === 'lastAuthorCount' && !window.JCRReportUtils.ULTIMO_AUTOR_ATIVO) return '—';
+        // "Ultimo autor" so sai de um CV cuja lista de autores venha inteira (formato
+        // antigo do Lattes): nos demais a coluna fica com traco, que nao se confunde
+        // com um zero. Ver autoriaConfiavel em report_utils.js.
+        if (key === 'lastAuthorCount' &&
+            !(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && window.JCRReportUtils.autoriaConfiavel(cv))) return '—';
         if (key === 'gcCount' && !window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS) return '—';
         return cv[key];
     },
@@ -571,9 +574,12 @@ window.JCRDBTools = {
                 : pub.authorRank === rankAlvo;
             // Ultimo autor exige mais de um autor e NAO vale em grande colaboracao,
             // onde o "et al" esconde quem fecha a lista.
-            // Com "ultimo autor" desligado (JCRReportUtils.ULTIMO_AUTOR_ATIVO) ninguem e
-            // ultimo: esses artigos contam como "outras posicoes".
-            const ehUltimo = !window.JCRReportUtils.ULTIMO_AUTOR_ATIVO ? false : pub.isLastAuthor !== undefined
+            // Duas chaves apagam a categoria inteira, e nos dois casos os artigos
+            // contam como "outras posicoes": o interruptor geral
+            // (JCRReportUtils.ULTIMO_AUTOR_ATIVO) e, por relatorio,
+            // estado.autoriaConfiavel -- num CV lido no Lattes novo a lista de autores
+            // vem cortada e nao da para saber quem a fecha.
+            const ehUltimo = !(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && st.autoriaConfiavel) ? false : pub.isLastAuthor !== undefined
                 ? pub.isLastAuthor
                 : (pub.authorRank === pub.authorCount && !pub.hasEtAl && pub.authorCount > 1);
             const ehGc = window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && !!pub.hasEtAl;
@@ -2042,6 +2048,15 @@ window.JCRDBTools = {
             })),
             _schemaVersion: this.DB_SCHEMA_VERSION
         };
+
+        // De que formato do Lattes veio este CV: false no leitor da pagina antiga, true
+        // na pagina nova e na API. So entra quando a fonte declara -- uma fonte que nao
+        // declara (esqueleto do piccTools, por exemplo) deixa a chave de fora, e
+        // saveCurrentCV preserva a que o registro ja tiver. Ver autoriaConfiavel em
+        // report_utils.js, que decide os indicadores de autoria a partir dela.
+        if (typeof nameLink.lidoNoLattesNovo === 'boolean') {
+            this.currentCvData.lidoNoLattesNovo = nameLink.lidoNoLattesNovo;
+        }
     },
 
     // Le as opcoes globais e passa a acompanhar mudancas feitas em outra aba (o CV
@@ -2435,6 +2450,13 @@ window.JCRDBTools = {
 
             // ORCID: uma leitura que nao o trouxe nao apaga o que o banco ja tem
             if (!this.currentCvData.orcid && existing.orcid) this.currentCvData.orcid = existing.orcid;
+
+            // Formato do Lattes: uma fonte que nao o declara nao apaga o que o banco
+            // ja sabe. Quem declara sobrescreve -- um CV lido no formato antigo e
+            // depois atualizado pela API passa a valer como lido no novo.
+            if (this.currentCvData.lidoNoLattesNovo === undefined && existing.lidoNoLattesNovo !== undefined) {
+                this.currentCvData.lidoNoLattesNovo = existing.lidoNoLattesNovo;
+            }
 
             // Scopus: mesma regra. O ID so e trocado por uma fonte que o le; as metricas
             // do perfil ficam enquanto o ID for o mesmo e a leitura nova nao trouxer outras.
@@ -3438,6 +3460,11 @@ window.JCRDBTools = {
             const proposalAllowedKeys = ['name', 'prioridade', 'faixa', 'fellowshipString', 'instituicaoExecutora', 'teamCount', 'reviewCount'];
             const processOnlyKeys = ['prioridade', 'faixa', 'instituicaoExecutora', 'teamCount', 'reviewCount'];
             const targetRank = window.JCRReportUtils.rankAlvoEfetivo(this.reportState && this.reportState.targetAuthorRank);
+            // A coluna "Ult. Autor" fica com traco nos CVs lidos no Lattes novo. O aviso
+            // no cabecalho so sai quando ha pelo menos um assim na lista: numa lista
+            // inteira do formato antigo a coluna esta cheia e o icone seria ruido.
+            const algumSemAutoria = !isProcessoOnly &&
+                db.some(cv => cv && !cv.isProcesso && !window.JCRReportUtils.autoriaConfiavel(cv));
             this.METRICS_CONFIG.forEach(m => {
                 if (isProcessoOnly && !proposalAllowedKeys.includes(m.key)) return;
                 if (!isProcessoOnly && processOnlyKeys.includes(m.key)) return;
@@ -3448,8 +3475,24 @@ window.JCRDBTools = {
                     label = `${targetRank}º Autor`;
                     title = `Total de artigos como ${targetRank}º autor`;
                 }
-                if ((m.key === 'lastAuthorCount' && !window.JCRReportUtils.ULTIMO_AUTOR_ATIVO) ||
-                    (m.key === 'gcCount' && !window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS)) title = window.JCRReportUtils.TEXTO_DESABILITADO;
+                // Com o indicador ligado a coluna existe, mas fica com traco nos CVs
+                // lidos no Lattes novo: a dica do cabecalho diz por que.
+                if (m.key === 'lastAuthorCount') {
+                    if (!window.JCRReportUtils.ULTIMO_AUTOR_ATIVO) {
+                        title = window.JCRReportUtils.TEXTO_DESABILITADO;
+                        label += window.JCRReportUtils.AVISO_COLUNA;
+                    } else {
+                        // A coluna existe, mas fica com traco nos CVs lidos no Lattes
+                        // novo: o aviso so sai se houver algum assim na lista, e a dica
+                        // do cabecalho diz por que.
+                        title = m.title + '. Fica com — nos currículos lidos na nova Plataforma Lattes, que corta a lista de autores.';
+                        label += window.JCRReportUtils.avisoSeNao(!algumSemAutoria);
+                    }
+                }
+                if (m.key === 'gcCount' && !window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS) {
+                    title = window.JCRReportUtils.TEXTO_GC_DESABILITADA;
+                    label += window.JCRReportUtils.AVISO_COLUNA;
+                }
                 // Bolsa no banco de CVs: o Lattes novo (pagina e API) informa a bolsa VIGENTE.
                 // Quando ele nao informa nenhuma, o banco mantem a ultima que conhecia
                 // (saveCurrentCV, fellowshipUnknown): nao da para distinguir "a bolsa acabou"
@@ -3458,7 +3501,8 @@ window.JCRDBTools = {
                     title = 'Bolsa vigente e nível, como o currículo Lattes informa. '
                         + 'Se o currículo deixa de informar uma bolsa, o banco mantém a última conhecida, que pode estar encerrada.';
                 }
-                const titleAttr = title ? ` title="${title}"` : '';
+                // o title sai escapado: as frases de aviso levam aspas e travessoes
+                const titleAttr = title ? ` title="${this._esc(title)}"` : '';
                 let classes = ['sortable-header'];
                 if (m.division) classes.push('division-left');
                 if (m.numeric) classes.push('numeric-cell');
@@ -5698,6 +5742,15 @@ window.JCRDBTools = {
         newTab.reportState = this.reportState;
         const state = newTab.reportState;
 
+        // Os indicadores que dependem da lista inteira de autores valem neste
+        // relatorio? Num consolidado basta um membro lido no Lattes novo para o total
+        // perder o sentido. Fica fora do bloco de cima de proposito: nao e preferencia
+        // do usuario, e propriedade do CV aberto, e o reportState e reaproveitado de um
+        // relatorio para o outro.
+        state.autoriaConfiavel = (Array.isArray(cvData.groupMembers) && cvData.groupMembers.length > 0)
+            ? window.JCRReportUtils.autoriaConfiavelNoGrupo(cvData.groupMembers)
+            : window.JCRReportUtils.autoriaConfiavel(cvData);
+
         // A pagina de producoes cobre uma janela curta (uns 10 anos). Os campos de
         // periodo das listas vem com 5 anos, o que esconderia metade dos dados: para
         // esta fonte eles passam a cobrir toda a extensao disponivel. Uma vez que o
@@ -5806,7 +5859,7 @@ window.JCRDBTools = {
         const reportFiltersHTML = `
             <div id="print-filters-summary" style="display: none; color: #555; font-size: 0.85em; margin: 8px 0; padding: 6px 10px; border: 1px solid #ddd; border-radius: 4px;">${printFiltersSummary}</div>
 
-            ${window.JCRReportUtils.dialogoOpcoesHTML({ ids: this.IDS_OPCOES_RELATORIO, comPeriodo: false, o: {
+            ${window.JCRReportUtils.dialogoOpcoesHTML({ ids: this.IDS_OPCOES_RELATORIO, comPeriodo: false, autoriaConfiavel: state.autoriaConfiavel, o: {
                 highJcr: state.highJcr, lowJcr: state.lowJcr, customYears: state.customYears, targetAuthorRank: targetRank,
                 cores: opcoesG.cores, lembrarFiltros: opcoesG.lembrarFiltros,
                 filtros: {
@@ -5832,7 +5885,7 @@ window.JCRDBTools = {
                         <th rowspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgTotal};">Total</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center;">Impacto (Σ)</th>
                         <th colspan="3" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgTotal};">Autoria</th>
-                        <th rowspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center;"${window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? '' : ` title="${window.JCRReportUtils.TEXTO_DESABILITADO}"`}>GC</th>
+                        <th rowspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center;"${window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? '' : ` title="${window.JCRReportUtils._esc(window.JCRReportUtils.TEXTO_GC_DESABILITADA)}"`}>GC${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS)}</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgHigh};">Alto (≥${state.highJcr})</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgMid};">Médio</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgLow};">Baixo (<${state.lowJcr})</th>
@@ -5842,8 +5895,8 @@ window.JCRDBTools = {
                         <th style="padding: 4px; border-left: 1px solid #eee; text-align: center;">Soma</th>
                         <th style="padding: 4px; text-align: center;">Média</th>
                         <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};">${targetRank}o</th>
-                        <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"${window.JCRReportUtils.ULTIMO_AUTOR_ATIVO ? '' : ` title="${window.JCRReportUtils.TEXTO_DESABILITADO}"`}>Últ.</th>
-                        <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"${window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA ? '' : ` title="${window.JCRReportUtils.TEXTO_DESABILITADO}"`}>N Aut</th>
+                        <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"${window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && state.autoriaConfiavel ? '' : ` title="${window.JCRReportUtils._esc(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO ? window.JCRReportUtils.TEXTO_SO_NO_ANTIGO : window.JCRReportUtils.TEXTO_DESABILITADO)}"`}>Últ.${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && state.autoriaConfiavel)}</th>
+                        <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"${window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA && state.autoriaConfiavel ? '' : ` title="${window.JCRReportUtils._esc(window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA ? window.JCRReportUtils.TEXTO_SO_NO_ANTIGO : window.JCRReportUtils.TEXTO_DESABILITADO)}"`}>N Aut${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA && state.autoriaConfiavel)}</th>
                         
                         <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgHigh};">Qtd</th>
                         <th style="padding: 4px; text-align: center; background-color: ${bgHigh};">Média</th>
@@ -5858,7 +5911,8 @@ window.JCRDBTools = {
                 <tbody>
                     ${window.JCRReportUtils.corpoTabelaPublicacoes(stats,
                       { min: minYear, max: maxYear, last10: startYearLast10, recent: startYearRecent },
-                      `${state.customYears} ${state.customYears == 1 ? 'ano' : 'anos'} (${startYearCustom} - ${maxYear})`)}
+                      `${state.customYears} ${state.customYears == 1 ? 'ano' : 'anos'} (${startYearCustom} - ${maxYear})`,
+                      state.autoriaConfiavel)}
                 </tbody>
             </table>
         `;
@@ -5877,7 +5931,7 @@ window.JCRDBTools = {
 
         const histogramHTML = window.JCRReportUtils.generateHistogramHTML(filteredPublications, state.highJcr, state.lowJcr);
         const papersPerYearHTML = window.JCRReportUtils.generatePapersPerYearGraphHTML(filteredPublications, state.highJcr, state.lowJcr);
-        const authorRankHistogramHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(filteredPublications, state.highJcr, state.lowJcr, state.showAuthorLast, state.showAuthorGc);
+        const authorRankHistogramHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(filteredPublications, state.highJcr, state.lowJcr, state.showAuthorLast && state.autoriaConfiavel, state.showAuthorGc);
         const supervisionsPerYearHTML = window.JCRReportUtils.generateSupervisionsPerYearGraphHTML(supervisions);
 
         // ---- Membros do Grupo ----

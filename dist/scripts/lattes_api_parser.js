@@ -164,7 +164,10 @@
             // informar": fica desconhecida e quem grava nao apaga a que ja conhece
             fellowshipText: bolsa.texto,
             fellowshipString: bolsa.sigla,
-            fellowshipUnknown: !bolsa.sigla
+            fellowshipUnknown: !bolsa.sigla,
+            // A API é a fonte do site novo: os coautores vêm com o mesmo "et.al" da
+            // página, logo vale a mesma restrição de autoria.
+            lidoNoLattesNovo: true
         };
     }
 

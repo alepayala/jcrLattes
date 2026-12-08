@@ -13,6 +13,11 @@ let GRAPH_COLORS = window.JCRReportUtils.GRAPH_COLORS;
 // (lattes_parser_novo.js so e carregado no site novo; ver manifest.json)
 const LATTES_NOVO = !!(window.JCRLattesParserNovo && window.JCRLattesParserNovo.ehSiteNovo(location));
 const LEITOR = LATTES_NOVO ? window.JCRLattesParserNovo : window.JCRLattesParser;
+// A lista de autores desta pagina vem inteira? So no formato antigo: o site novo corta
+// a de parte dos artigos ("et.al"). E o que decide, aqui, se "ultimo autor" e "autores
+// por artigo" aparecem. Para os CVs ja gravados a mesma pergunta e respondida por
+// JCRReportUtils.autoriaConfiavel, a partir da chave lidoNoLattesNovo do registro.
+const AUTORIA_COMPLETA = !LATTES_NOVO;
 const PAGINA = LATTES_NOVO ? {
   seletorArtigo: LEITOR.SELETOR_ARTIGO,
   seletorArtigoAnotado: LEITOR.SELETOR_ARTIGO,
@@ -714,8 +719,9 @@ function annotateLattesPage(highJcr, lowJcr, authorNames) {
     // leitor, ate a proxima etapa decidir o que fazer com ele (hoje vai parar no banco).
     // lista cortada pelo site novo ("et.al"): o numero e so o que foi listado
     // Cada parte so aparece se o dado esta liberado (JCRReportUtils.*_ATIVO/_ATIVA):
-    // numero de autores, posicao fora do 1o lugar e ultimo autor estao desligados
-    // enquanto o Lattes novo nao permite confirma-los. "Primeiro" vale sempre.
+    // numero de autores e posicao fora do 1o lugar seguem desligados enquanto o Lattes
+    // novo nao permite confirma-los. "Ultimo" voltou, mas so nesta pagina se ela for a
+    // do formato antigo (AUTORIA_COMPLETA). "Primeiro" vale sempre.
     const U = window.JCRReportUtils;
     const partesAutoria = [];
     if (U.NUMERO_DE_AUTORES_ATIVO) {
@@ -725,7 +731,7 @@ function annotateLattesPage(highJcr, lowJcr, authorNames) {
     }
     if (pubInfo.isFirstAuthor) {
       partesAutoria.push(`<span style="color: ${COLORS.midJcr}; font-weight: bold;">Primeiro</span>`);
-    } else if (pubInfo.isLastAuthor && U.ULTIMO_AUTOR_ATIVO) {
+    } else if (pubInfo.isLastAuthor && U.ULTIMO_AUTOR_ATIVO && AUTORIA_COMPLETA) {
       partesAutoria.push(`<span style="color: ${COLORS.highJcr}; font-weight: bold;">Último</span>`);
     } else if (U.POSICAO_DE_AUTOR_ATIVA && pubInfo.authorRank !== -1) {
       partesAutoria.push(`ordem: ${pubInfo.authorRank}`);
@@ -935,7 +941,7 @@ function colunaTabelaCv(chave, rotulo, dica) {
 function montarAreaDeGraficos(togglesHTML, lattesInfo, stats, highJcr, lowJcr) {
   const histogramHTML = window.JCRReportUtils.generateHistogramHTML(lattesInfo, highJcr, lowJcr);
   const papersPerYearHTML = window.JCRReportUtils.generatePapersPerYearGraphHTML(lattesInfo, highJcr, lowJcr);
-  const authorRankHistogramHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(lattesInfo, highJcr, lowJcr, true, true);
+  const authorRankHistogramHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(lattesInfo, highJcr, lowJcr, AUTORIA_COMPLETA, true);
   const supervisionsPerYearHTML = window.JCRReportUtils.generateSupervisionsPerYearGraphHTML(stats.supervisions);
 
   return `
@@ -1001,6 +1007,9 @@ function resumoDoCvHTML(stats, startYearRecent, maxYear, targetAuthorRank, titul
   // um cartao de dado desligado (JCRReportUtils.*_ATIVO) fica com traco, em cinza
   // (embaixo vai a forma curta, que cabe no cartao; a completa fica na dica)
   const desligado = (rotulo) => [rotulo, '—', 'Desabilitado', U.TEXTO_DESABILITADO, true];
+  // indicador que existe, mas depende da lista inteira de autores: no site novo fica
+  // com traco e diz por que, para ninguem o ler como zero
+  const soNoAntigo = (rotulo) => [rotulo, '—', 'Só no formato antigo', U.TEXTO_SO_NO_ANTIGO, true];
   // Tempo desde o doutorado (ou desde a maior titulacao, quando nao ha doutorado): e o
   // que poe os outros numeros em escala. titulacao: { nivel: 'D'|'M'|'E'|'G', ano }.
   const NOME_DO_NIVEL = { D: 'Doutorado', M: 'Mestrado', E: 'Especialização', G: 'Graduação' };
@@ -1020,12 +1029,16 @@ function resumoDoCvHTML(stats, startYearRecent, maxYear, targetAuthorRank, titul
     ['Citações (WoS)', cWos, `Scopus: ${cScopus}`, 'Soma das citações de cada artigo da lista (Web of Science e Scopus)'],
     cartaoTitulacao,
     [`${rank}º autor`, tudo.total.firstAuthorCount, `${periodo}: ${cinco.total.firstAuthorCount}`, `Artigos como ${rank}º autor`],
-    U.ULTIMO_AUTOR_ATIVO
-      ? ['Último autor', tudo.total.lastAuthorCount, `${periodo}: ${cinco.total.lastAuthorCount}`, 'Artigos como último autor']
-      : desligado('Último autor'),
-    U.MEDIA_DE_AUTORES_ATIVA
-      ? ['Autores por artigo', U.getAvg(tudo.total.sumAuthorsNonGc, tudo.total.countNonGc), `${periodo}: ${U.getAvg(cinco.total.sumAuthorsNonGc, cinco.total.countNonGc)}`, 'Número médio de autores por artigo (sem grandes colaborações)']
-      : desligado('Autores por artigo'),
+    !U.ULTIMO_AUTOR_ATIVO
+      ? desligado('Último autor')
+      : !AUTORIA_COMPLETA
+        ? soNoAntigo('Último autor')
+        : ['Último autor', tudo.total.lastAuthorCount, `${periodo}: ${cinco.total.lastAuthorCount}`, 'Artigos como último autor'],
+    !U.MEDIA_DE_AUTORES_ATIVA
+      ? desligado('Autores por artigo')
+      : !AUTORIA_COMPLETA
+        ? soNoAntigo('Autores por artigo')
+        : ['Autores por artigo', U.getAvg(tudo.total.sumAuthorsNonGc, tudo.total.countNonGc), `${periodo}: ${U.getAvg(cinco.total.sumAuthorsNonGc, cinco.total.countNonGc)}`, 'Número médio de autores por artigo (sem grandes colaborações)'],
     ['Doutorados', concluidas('Tese de doutorado'), `Mestrados: ${concluidas('Dissertação de mestrado')}`, 'Orientações concluídas de doutorado e de mestrado'],
     ['Orientações em andamento', totalEmAndamento, `Doutorado: ${emAndamento['Tese de doutorado'] || 0} · Mestrado: ${emAndamento['Dissertação de mestrado'] || 0}`, 'Orientações em andamento, de todos os tipos'],
     ['Patentes', (tudo.patents && tudo.patents.total) || 0, `Pós-doutorados: ${concluidas('Supervisão de pós-doutorado')}`, 'Patentes e supervisões de pós-doutorado concluídas']
@@ -1068,7 +1081,7 @@ function montarPainelDoCv(stats, startYearRecent, startYearLast10, startYearCust
             <th class="jcr-main-header-extra" rowspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgTotal};" title="Quantidade total de artigos">Qtd</th>
             <th class="jcr-main-header-extra" colspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: #ffffff;" title="Métricas de Fator de Impacto (JCR)">JCR</th>
             <th class="jcr-main-header-extra" colspan="3" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="Estatísticas de Autoria">Autores</th>
-            <th class="jcr-main-header-extra" rowspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; vertical-align: middle; text-align: center;" title="${window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? 'Grandes Colaborações (et al. ou COLLABORATION)' : window.JCRReportUtils.TEXTO_DESABILITADO}">GC</th>
+            <th class="jcr-main-header-extra" rowspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; vertical-align: middle; text-align: center;" title="${escHtml(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? 'Grandes Colaborações (et al. ou COLLABORATION)' : window.JCRReportUtils.TEXTO_GC_DESABILITADA)}">GC${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS)}</th>
             <th class="jcr-main-header-extra" colspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgHigh};" title="Artigos com Fator de Impacto Alto">
               JCR Alto (≥ ${highJcr})
             </th>
@@ -1085,8 +1098,8 @@ function montarPainelDoCv(stats, startYearRecent, startYearLast10, startYearCust
             <th style="padding: 4px; text-align: center; background-color: #ffffff;" title="Média do Fator de Impacto (Soma / Artigos com JCR)">μ</th>
             
             <th id="th-author-rank-header" style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="Quantidade de artigos como ${targetAuthorRank}º Autor">${targetAuthorRank}o</th>
-            <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="${window.JCRReportUtils.ULTIMO_AUTOR_ATIVO ? 'Quantidade de artigos como Último Autor' : window.JCRReportUtils.TEXTO_DESABILITADO}">Últ</th>
-            <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="${window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA ? 'Média de autores por artigo (exclui Grandes Colaborações)' : 'Temporariamente desabilitado'}">μ</th>
+            <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="${escHtml(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && AUTORIA_COMPLETA ? 'Quantidade de artigos como Último Autor' : (window.JCRReportUtils.ULTIMO_AUTOR_ATIVO ? window.JCRReportUtils.TEXTO_SO_NO_ANTIGO : window.JCRReportUtils.TEXTO_DESABILITADO))}">Últ${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && AUTORIA_COMPLETA)}</th>
+            <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="${escHtml(window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA && AUTORIA_COMPLETA ? 'Média de autores por artigo (exclui Grandes Colaborações)' : (window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA ? window.JCRReportUtils.TEXTO_SO_NO_ANTIGO : window.JCRReportUtils.TEXTO_DESABILITADO))}">μ${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.MEDIA_DE_AUTORES_ATIVA && AUTORIA_COMPLETA)}</th>
             <!-- High Sub-headers -->
             <th style="padding: 4px; border-left: 1px solid #eee; text-align: center; background-color: ${bgHigh};" title="Quantidade de artigos nesta faixa">Qtd</th>
             <th style="padding: 4px; text-align: center; background-color: ${bgHigh};" title="Média do Fator de Impacto nesta faixa">μ</th>
@@ -1101,7 +1114,8 @@ function montarPainelDoCv(stats, startYearRecent, startYearLast10, startYearCust
         <tbody id="tbody-publicacoes" style="display: ${jcrTablesState.publicacoes ? 'none' : ''};">
           ${window.JCRReportUtils.corpoTabelaPublicacoes(stats,
             { min: minYear, max: maxYear, last10: startYearLast10, recent: startYearRecent },
-            `${customYears} ${customYears == 1 || customYears == 0 ? 'ano' : 'anos'} (${startYearCustom} - ${maxYear})`)}
+            `${customYears} ${customYears == 1 || customYears == 0 ? 'ano' : 'anos'} (${startYearCustom} - ${maxYear})`,
+            AUTORIA_COMPLETA)}
         </tbody>
       </table>
     </div>`;
@@ -1432,7 +1446,7 @@ async function injectReportTable(stats, startYearRecent, startYearLast10, startY
       authorRank: rankStr ? parseInt(rankStr) : -1,
       isFirst: el.getAttribute('data-is-first') === 'true',
       // "ultimo autor" desligado: ninguem e ultimo para os filtros (vira "outras posicoes")
-      isLast: window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && el.getAttribute('data-is-last') === 'true',
+      isLast: window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && AUTORIA_COMPLETA && el.getAttribute('data-is-last') === 'true',
       isGc: window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && el.getAttribute('data-is-gc') === 'true'
     };
   });
@@ -1773,7 +1787,7 @@ async function injectReportTable(stats, startYearRecent, startYearLast10, startY
     if (authorRankHistogramContainer) {
       const showLast = selectedRoles ? selectedRoles.last !== false : true;
       const showGc = selectedRoles ? selectedRoles.gc !== false : true;
-      authorRankHistogramContainer.innerHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(filteredLattesInfo, highJcr, lowJcr, showLast, showGc);
+      authorRankHistogramContainer.innerHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(filteredLattesInfo, highJcr, lowJcr, showLast && AUTORIA_COMPLETA, showGc);
     }
   }
 
@@ -2686,7 +2700,7 @@ const IDS_OPCOES_CV = {
 
 // Dialogo de opcoes do CV, com os valores em uso nesta montagem do painel.
 function generateSectionToggles(o) {
-  return window.JCRReportUtils.dialogoOpcoesHTML({ ids: IDS_OPCOES_CV, o, comPeriodo: true });
+  return window.JCRReportUtils.dialogoOpcoesHTML({ ids: IDS_OPCOES_CV, o, comPeriodo: true, autoriaConfiavel: AUTORIA_COMPLETA });
 }
 
 function setAttributes(elem, attrs) {

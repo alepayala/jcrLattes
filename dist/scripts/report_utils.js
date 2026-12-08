@@ -24,18 +24,22 @@ window.JCRReportUtils = {
   URL_CURRICULO: 'https://busca-cv-lattes.cnpq.br/curriculo/',
 
   // Média de autores por artigo (coluna μ de "Autores" no painel do CV). Desligada em
-  // 2026-11-24: o Lattes novo corta a lista de autores de parte dos artigos ("et.al"),
-  // e a contagem deixa de ser confiável. A coluna fica, com traços. Os somatórios
-  // (sumAuthors, sumAuthorsNonGc) continuam sendo calculados e gravados.
-  MEDIA_DE_AUTORES_ATIVA: false,
+  // 2026-11-24 porque o Lattes novo corta a lista de autores de parte dos artigos
+  // ("et.al") e a contagem deixa de ser confiável. Religada em 2026-12-08, agora
+  // decidida CURRÍCULO A CURRÍCULO: o formato antigo continua no ar e traz a lista
+  // inteira, então nele o número vale. Quem mostra consulta autoriaConfiavel(cv) —
+  // com ela falsa a coluna segue com traços. Os somatórios (sumAuthors,
+  // sumAuthorsNonGc) são calculados e gravados dos dois jeitos.
+  MEDIA_DE_AUTORES_ATIVA: true,
 
   // "Último autor" (coluna Últ das tabelas, barra Últ do histograma de rank, marca
   // "Último" na anotação do artigo, filtro "Último autor"). Desligado em 2026-11-24
   // pelo mesmo motivo: nas listas com "et.al" do Lattes novo não dá para saber quem
-  // fecha a lista. Desligado, as colunas ficam com traços, o filtro fica travado e
-  // quem é último autor conta como "outras posições". lastAuthorCount continua sendo
-  // calculado e gravado.
-  ULTIMO_AUTOR_ATIVO: false,
+  // fecha a lista. Religado em 2026-12-08 por currículo, como a média de autores: nos
+  // lidos no formato antigo o número vale. Onde autoriaConfiavel(cv) é falsa a coluna
+  // fica com traços, o filtro não se aplica e quem é último autor conta como "outras
+  // posições". lastAuthorCount é calculado e gravado dos dois jeitos.
+  ULTIMO_AUTOR_ATIVO: true,
 
   // Posição de autoria fora do 1º lugar ("ordem: N" na anotação do artigo, histograma
   // "Distribuição por Rank de Autoria", campo "Rank do autor" das opções). Desligada em
@@ -61,6 +65,62 @@ window.JCRReportUtils = {
     return isNaN(n) || n < 1 ? 1 : n;
   },
   TEXTO_DESABILITADO: 'Temporariamente desabilitado',
+  // Mostrado onde o indicador existe, mas este CV veio do Lattes novo.
+  TEXTO_SO_NO_ANTIGO: 'Indisponível: currículo lido na nova Plataforma Lattes, que corta a lista de autores',
+
+  // Grandes colaboracoes: desligadas para todo mundo, e nao so no CV do site novo. No
+  // formato antigo "et.al" significa 21 autores ou mais; no site novo a mesma marca
+  // aparece em artigo comum de lista cortada, e os dois casos ficam indistinguiveis.
+  //
+  // ATENCAO: estes textos vao para atributos title="...". Aspas retas aqui dentro
+  // fecham o atributo e o navegador mostra so o comeco da frase -- use as tipograficas
+  // (“ ”). Quem monta o HTML escapa com _esc, mas a frase ja nasce segura.
+  TEXTO_GC_DESABILITADA: 'Desabilitado: na nova Plataforma Lattes o “et.al” marca tanto uma grande colaboração quanto uma lista de autores cortada, e os dois casos não se distinguem.',
+
+  // Marca de aviso no cabecalho de uma coluna que nao da para calcular aqui. Vai junto
+  // do rotulo, para que o traco das celulas nao passe por zero a quem nao conhece o
+  // problema; a explicacao inteira fica na dica do proprio cabecalho.
+  AVISO_COLUNA: ' <span style="color: #E65100; font-weight: normal;" aria-hidden="true">⚠</span>',
+  // ok = a coluna pode ser calculada aqui; falso devolve a marca.
+  avisoSeNao: function (ok) { return ok ? '' : this.AVISO_COLUNA; },
+
+  // ---- De que formato do Lattes veio o currículo ----
+  //
+  // lidoNoLattesNovo e gravado por quem le o CV (false no formato antigo, true na
+  // pagina nova e na API). Registro antigo nao tem a chave: ela se incorpora sozinha
+  // nas proximas leituras, e ate la vale a deducao abaixo.
+  //
+  // A deducao e exata. O leitor antigo (lattes_parser.js) marca hasEtAl em QUALQUER
+  // referencia que contenha "et.al" e, com isso, forca authorCount a pelo menos
+  // AUTORES_GRANDE_COLABORACAO (21). O leitor novo escreve o mesmo "et.al" quando o
+  // site corta a lista, mas ali hasEtAl so e verdadeiro com COLLABORATION ou com 21
+  // nomes listados. Logo "et.al" na referencia com hasEtAl falso so pode ter saido do
+  // site novo -- e hasEtAl e justamente a forma gravada do criterio "21 autores ou
+  // mais", por isso a conta nao e refeita aqui.
+  //
+  // Mede o que da para medir: um CV do site novo em que nenhum artigo foi cortado e
+  // indistinguivel de um do formato antigo, e nesse caso os numeros valem igual.
+  listaDeAutoresCortada: function (pub) {
+    if (!pub || pub.hasEtAl) return false;
+    return String(pub.reference || '').includes('et.al');
+  },
+
+  // Os indicadores que dependem da lista inteira de autores (ultimo autor, numero
+  // medio de autores) valem neste CV?
+  autoriaConfiavel: function (cv) {
+    if (!cv) return false;
+    if (typeof cv.lidoNoLattesNovo === 'boolean') return !cv.lidoNoLattesNovo;
+    const pubs = Array.isArray(cv.publications) ? cv.publications : [];
+    return !pubs.some(p => this.listaDeAutoresCortada(p));
+  },
+
+  // Num relatorio de grupo o total soma CVs de varias origens: basta um lido no site
+  // novo para a soma ficar sem sentido, entao ela so aparece se TODOS servirem.
+  autoriaConfiavelNoGrupo: function (cvs) {
+    const lista = Array.isArray(cvs) ? cvs.filter(Boolean) : [];
+    return lista.length > 0 && lista.every(cv => this.autoriaConfiavel(cv));
+  },
+
   urlCurriculo: function (idOuLink) {
     const t = String(idOuLink || '').trim();
     if (!t) return '';
@@ -160,8 +220,15 @@ window.JCRReportUtils = {
   // cada lado; `o` sao os valores (formato de opcoesEfetivas). `comPeriodo` inclui o
   // filtro por periodo, que so existe no CV. Nasce escondido; ligarDialogoOpcoes o
   // abre pelo botao da engrenagem.
+  // cfg: { ids, o, comPeriodo, autoriaConfiavel }
   dialogoOpcoesHTML: function (cfg) {
     const ids = cfg.ids, o = cfg.o, rank = o.targetAuthorRank;
+    // O filtro "Ultimo autor" so faz sentido onde a lista de autores vem inteira. Num
+    // CV do Lattes novo ninguem e ultimo, e marcar o filtro esconderia os artigos sem
+    // mostrar nada no lugar -- entao ali a caixa fica travada, como quando o indicador
+    // inteiro estava desligado. Quem chama informa; sem informar, so o interruptor
+    // geral decide (nao trava um controle por omissao de quem montou o dialogo).
+    const ultimoAqui = this.ULTIMO_AUTOR_ATIVO && cfg.autoriaConfiavel !== false;
     const marc = (v) => (v ? ' checked' : '');
     const caixa = 'border: 1px solid #ddd; border-radius: 6px; padding: 10px 12px; margin: 0;';
     const leg = 'font-weight: bold; padding: 0 4px; color: #333;';
@@ -206,7 +273,7 @@ window.JCRReportUtils = {
         <legend style="${leg}">Autoria</legend>
         <div style="margin: 3px 0 6px;"><span${this.POSICAO_DE_AUTOR_ATIVA ? '' : ` title="${this.TEXTO_DESABILITADO}" style="color: #999;"`}>Rank do autor: <input type="number" id="${ids.rank}" value="${rank}" min="1" max="99" style="${num}"${this.POSICAO_DE_AUTOR_ATIVA ? '' : ' disabled'}></span></div>
         <label style="display: block; cursor: pointer; margin: 3px 0;"><input type="checkbox" id="${ids.autor.first}"${marc(o.filtros.author.first)}> <span id="${ids.rotuloRank}">${rank}º Autor</span></label>
-        <label style="display: block; cursor: pointer; margin: 3px 0;${this.ULTIMO_AUTOR_ATIVO ? '' : ' color: #999;'}"${this.ULTIMO_AUTOR_ATIVO ? '' : ` title="${this.TEXTO_DESABILITADO}"`}><input type="checkbox" id="${ids.autor.last}"${marc(o.filtros.author.last)}${this.ULTIMO_AUTOR_ATIVO ? '' : ' disabled'}> Último autor</label>
+        <label style="display: block; cursor: pointer; margin: 3px 0;${ultimoAqui ? '' : ' color: #999;'}"${ultimoAqui ? '' : ` title="${this.ULTIMO_AUTOR_ATIVO ? this.TEXTO_SO_NO_ANTIGO : this.TEXTO_DESABILITADO}"`}><input type="checkbox" id="${ids.autor.last}"${marc(o.filtros.author.last)}${ultimoAqui ? '' : ' disabled'}> Último autor</label>
         <label style="display: block; cursor: pointer; margin: 3px 0;"><input type="checkbox" id="${ids.autor.others}"${marc(o.filtros.author.others)}> Outras posições</label>
         <label style="display: block; cursor: pointer; margin: 3px 0;${this.GRANDES_COLABORACOES_ATIVAS ? '' : ' color: #999;'}"${this.GRANDES_COLABORACOES_ATIVAS ? '' : ` title="${this.TEXTO_DESABILITADO}"`}><input type="checkbox" id="${ids.autor.gc}"${marc(o.filtros.author.gc)}${this.GRANDES_COLABORACOES_ATIVAS ? '' : ' disabled'}> Grandes colaborações (et al.)</label>
       </fieldset>
@@ -529,18 +596,26 @@ window.JCRReportUtils = {
   //
   // rotuloPeriodo e o unico texto que varia: no CV e um <input> editavel, no
   // relatorio e so o numero.
-  corpoTabelaPublicacoes: function (stats, anos, rotuloPeriodo) {
+  //
+  // autoriaOk: a lista de autores destes dados vem inteira (autoriaConfiavel). Falso
+  // por omissao -- quem nao sabe responder nao mostra numero que possa enganar.
+  corpoTabelaPublicacoes: function (stats, anos, rotuloPeriodo, autoriaOk) {
     return [
-      this.generateRow(`Total (${anos.min} - ${anos.max})`, stats.all),
-      this.generateRow(`10 anos (${anos.last10} - ${anos.max})`, stats.last10),
-      this.generateRow(`5 anos (${anos.recent} - ${anos.max})`, stats.recent),
-      this.generateRow(rotuloPeriodo, stats.custom),
+      this.generateRow(`Total (${anos.min} - ${anos.max})`, stats.all, autoriaOk),
+      this.generateRow(`10 anos (${anos.last10} - ${anos.max})`, stats.last10, autoriaOk),
+      this.generateRow(`5 anos (${anos.recent} - ${anos.max})`, stats.recent, autoriaOk),
+      this.generateRow(rotuloPeriodo, stats.custom, autoriaOk),
     ].join(String.fromCharCode(10));
   },
 
   // Cada faixa de JCR (alto, médio, baixo) mostra quantidade e média; a soma do JCR
   // aparece só no total. São 15 colunas — quem monta o cabeçalho tem de acompanhar.
-  generateRow: function(label, data) {
+  generateRow: function(label, data, autoriaOk) {
+    // Ultimo autor e media de autores so saem quando a lista de autores vem inteira:
+    // ver autoriaConfiavel. O interruptor geral continua valendo por cima.
+    const ultimoOk = this.ULTIMO_AUTOR_ATIVO && autoriaOk === true;
+    const mediaOk = this.MEDIA_DE_AUTORES_ATIVA && autoriaOk === true;
+    const semAutoria = this.ULTIMO_AUTOR_ATIVO ? this.TEXTO_SO_NO_ANTIGO : this.TEXTO_DESABILITADO;
     const bgTotal = '#f8f9fa';
     const bgHigh = this.getSoftColor(this.COLORS.highJcr, 0.85);
     const bgMid = this.getSoftColor(this.COLORS.midJcr, 0.85);
@@ -557,8 +632,8 @@ window.JCRReportUtils = {
         <td style="padding: 8px; text-align: center; background-color: #ffffff;"><strong>${this.getAvg(data.total.sum, data.total.countWithJcr)}</strong></td>
         
         <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"><strong>${data.total.firstAuthorCount}</strong></td>
-        <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"${this.ULTIMO_AUTOR_ATIVO ? '' : ` title="${this.TEXTO_DESABILITADO}"`}><strong>${this.ULTIMO_AUTOR_ATIVO ? data.total.lastAuthorCount : '—'}</strong></td>
-        <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="${this.MEDIA_DE_AUTORES_ATIVA ? 'Média de Autores (exclui GC)' : 'Temporariamente desabilitado'}"><strong>${this.MEDIA_DE_AUTORES_ATIVA ? this.getAvg(data.total.sumAuthorsNonGc, data.total.countNonGc) : '—'}</strong></td>
+        <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"${ultimoOk ? '' : ` title="${semAutoria}"`}><strong>${ultimoOk ? data.total.lastAuthorCount : '—'}</strong></td>
+        <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="${mediaOk ? 'Média de Autores (exclui GC)' : semAutoria}"><strong>${mediaOk ? this.getAvg(data.total.sumAuthorsNonGc, data.total.countNonGc) : '—'}</strong></td>
         <td style="padding: 8px; border-left: 1px solid #ccc; text-align: center;"${this.GRANDES_COLABORACOES_ATIVAS ? '' : ` title="${this.TEXTO_DESABILITADO}"`}><strong>${this.GRANDES_COLABORACOES_ATIVAS ? data.total.gcCount : '—'}</strong></td>
 
         <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgHigh};"><strong>${data.high.count}</strong></td>

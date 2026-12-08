@@ -1533,3 +1533,104 @@ describe('Scopus: endereco do perfil e tabela', () => {
         assert.strictEqual(R.generateScopusTableHTML(null, '57194701676'), '');
     });
 });
+
+// O formato antigo do Lattes continua no ar e traz a lista de autores inteira, entao
+// "ultimo autor" e "autores por artigo" valem nos CVs lidos por ele. O que decide e a
+// chave lidoNoLattesNovo; sem ela (registro gravado antes da chave existir), a origem e
+// deduzida das proprias publicacoes.
+describe('autoriaConfiavel: de que formato do Lattes veio o CV', () => {
+    const artigo = (extra) => Object.assign({
+        reference: 'SOUSA, A.; LIMA, B. . Titulo do artigo. Revista, v. 1, p. 1-10, 2024.',
+        hasEtAl: false, authorCount: 2, authorRank: 1
+    }, extra || {});
+    // Como o site novo grava um artigo de lista cortada: "et.al" na referencia e
+    // hasEtAl falso, porque sao menos de 21 nomes e nao ha COLLABORATION.
+    const cortado = artigo({ reference: 'SOUSA, A. ; LIMA, B. ; et.al . Titulo. Revista, 2024.', authorCount: 2 });
+    // Como o formato antigo grava uma grande colaboracao de verdade: o mesmo "et.al",
+    // mas marcado como GC e com a contagem levada a 21.
+    const colaboracao = artigo({ reference: 'AAD, G. ; ABBOTT, B. ; et.al . Observation. Phys Lett B, 2012.', hasEtAl: true, authorCount: 2900 });
+
+    test('a chave manda sobre qualquer deducao', () => {
+        assert.strictEqual(R.autoriaConfiavel({ lidoNoLattesNovo: false, publications: [cortado] }), true);
+        assert.strictEqual(R.autoriaConfiavel({ lidoNoLattesNovo: true, publications: [artigo()] }), false);
+    });
+
+    test('sem a chave: um artigo de lista cortada entrega o site novo', () => {
+        assert.strictEqual(R.autoriaConfiavel({ publications: [artigo(), artigo(), cortado] }), false);
+    });
+
+    test('sem a chave: "et.al" marcado como grande colaboracao e do formato antigo', () => {
+        assert.strictEqual(R.autoriaConfiavel({ publications: [artigo(), colaboracao] }), true);
+    });
+
+    test('sem a chave e sem nenhum "et.al": vale', () => {
+        assert.strictEqual(R.autoriaConfiavel({ publications: [artigo(), artigo()] }), true);
+    });
+
+    test('CV sem publicacoes nao tem como desmentir: vale', () => {
+        assert.strictEqual(R.autoriaConfiavel({ publications: [] }), true);
+        assert.strictEqual(R.autoriaConfiavel({}), true);
+    });
+
+    test('sem CV nenhum, nao vale', () => {
+        assert.strictEqual(R.autoriaConfiavel(null), false);
+    });
+
+    test('listaDeAutoresCortada olha artigo por artigo', () => {
+        assert.strictEqual(R.listaDeAutoresCortada(cortado), true);
+        assert.strictEqual(R.listaDeAutoresCortada(colaboracao), false);
+        assert.strictEqual(R.listaDeAutoresCortada(artigo()), false);
+        assert.strictEqual(R.listaDeAutoresCortada(null), false);
+        // "et al." com espaco nao e a marca do Lattes: a dos dois leitores e "et.al"
+        assert.strictEqual(R.listaDeAutoresCortada(artigo({ reference: 'Sobre o metodo de Silva et al. aplicado a X. Revista, 2024.' })), false);
+    });
+
+    test('no grupo basta um CV do site novo para derrubar o total', () => {
+        const bom = { lidoNoLattesNovo: false, publications: [artigo()] };
+        const ruim = { lidoNoLattesNovo: true, publications: [artigo()] };
+        assert.strictEqual(R.autoriaConfiavelNoGrupo([bom, bom]), true);
+        assert.strictEqual(R.autoriaConfiavelNoGrupo([bom, ruim]), false);
+        assert.strictEqual(R.autoriaConfiavelNoGrupo([]), false);
+        assert.strictEqual(R.autoriaConfiavelNoGrupo(null), false);
+    });
+});
+
+describe('avisoSeNao: marca de aviso no cabeçalho da coluna', () => {
+    test('coluna que dá para calcular não recebe nada', () => {
+        assert.strictEqual(R.avisoSeNao(true), '');
+    });
+
+    test('coluna que não dá recebe o ⚠', () => {
+        assert.ok(R.avisoSeNao(false).includes('⚠'));
+        assert.strictEqual(R.avisoSeNao(false), R.AVISO_COLUNA);
+    });
+
+    // O ícone é decoração: quem lê com leitor de tela recebe o texto da dica do <th>,
+    // e não um símbolo solto.
+    test('o ⚠ fica marcado como decorativo', () => {
+        assert.ok(R.AVISO_COLUNA.includes('aria-hidden="true"'));
+    });
+});
+
+// Os textos de aviso vão para atributos title="..." montados em template string. Uma
+// aspa reta no meio da frase fecha o atributo e o navegador mostra só o começo — foi o
+// que aconteceu com a dica do GC, que parecia cortada na tela.
+describe('textos de dica cabem num atributo title', () => {
+    const DICAS = ['TEXTO_DESABILITADO', 'TEXTO_SO_NO_ANTIGO', 'TEXTO_GC_DESABILITADA'];
+
+    test('nenhum traz aspas retas', () => {
+        DICAS.forEach(k => assert.ok(!R[k].includes('"'), `${k}: ${R[k]}`));
+    });
+
+    test('o aviso do GC explica o motivo inteiro, com aspas tipográficas', () => {
+        assert.ok(R.TEXTO_GC_DESABILITADA.includes('“et.al”'));
+        assert.ok(R.TEXTO_GC_DESABILITADA.endsWith('.'));
+    });
+
+    // Cinto e suspensório: quem monta o HTML também escapa, então uma aspa que voltasse
+    // ao texto não quebraria a marcação.
+    test('_esc protege o atributo de qualquer jeito', () => {
+        assert.strictEqual(R._esc('o "et.al" aqui'), 'o &quot;et.al&quot; aqui');
+        DICAS.forEach(k => assert.strictEqual(R._esc(R[k]), R[k]));
+    });
+});

@@ -185,7 +185,9 @@ describe('lerCurriculo e buscarCurriculo', () => {
     test('monta o curriculo inteiro; secao ausente vira vazio', () => {
         const r = API.lerCurriculo(bruto);
         assert.deepStrictEqual(r.identificacao, { name: 'Ana Beatriz Lins', link: 'http://lattes.cnpq.br/' + ID,
-            researcherIdLink: 'http://www.researcherid.com/rid/X-0000-2000', orcid: '', googleScholarLink: '', scopusAuthorId: '', fellowshipText: '', fellowshipString: '', fellowshipUnknown: true });
+            researcherIdLink: 'http://www.researcherid.com/rid/X-0000-2000', orcid: '', googleScholarLink: '', scopusAuthorId: '', fellowshipText: '', fellowshipString: '', fellowshipUnknown: true,
+            // a API e a fonte do site novo: o CV gravado nasce marcado como tal
+            lidoNoLattesNovo: true });
         assert.deepStrictEqual(r.apelidos, ['LINS, ANA B. M.', 'LINS, A.']);
     });
     test('bolsa vigente: sigla e categoria do bloco BOLSA, de qualquer modalidade', () => {
