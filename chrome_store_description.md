@@ -1,4 +1,4 @@
-JCRLattes - Versão 2.0.2
+JCRLattes - Versão 2.0.3
 
 Resumo:
 Injete automaticamente o Fator de Impacto (JCR) em currículos Lattes, gerencie um banco de dados local de pesquisadores, gere relatórios avançados de grupos de pesquisa e analise a produção científica, patentes, autoria e orientações em segundos.
