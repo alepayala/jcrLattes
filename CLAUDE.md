@@ -46,7 +46,7 @@ Content scripts run in the page's origin and can't cross-origin `fetch`, open ta
 
 ### Standalone DB viewer page
 
-`db.html` + `db_page.js` is a normal extension page (not a content script) that renders the local CV/proposal database by calling `window.JCRDBTools.viewDB()`. It also loads the three CV readers, for the ⚡ bulk update through the API (`JCRDBTools.atualizarCvsPelaApi`). It's only ever opened via the background's `open_db_page` message, never directly from a content script.
+`db.html` + `db_page.js` is a normal extension page (not a content script) that renders the local CV/proposal database by calling `window.JCRDBTools.viewDB()`. It also loads the three CV readers, for the ⚡ bulk update through the API (`JCRDBTools.atualizarCvsPelaApi`) and for "⚡ Carregar CVs por lista" (`dialogoCarregarLista` → `carregarCvsPorLista`: pasted Lattes IDs or CV addresses, read through the same API path, all tagged with one group ID). It's only ever opened via the background's `open_db_page` message, never directly from a content script.
 
 ### Storage conventions (`chrome.storage.local` only — no IndexedDB, no remote server)
 

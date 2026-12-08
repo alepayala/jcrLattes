@@ -2545,6 +2545,64 @@ window.JCRDBTools = {
         return r;
     },
 
+    // Le uma lista colada pelo usuario: IDs Lattes de 16 digitos soltos ou dentro de um
+    // endereco (lattes.cnpq.br/<id>, busca-cv-lattes.cnpq.br/curriculo/<id>, ...),
+    // separados por linha, espaco, virgula ou ponto e virgula. Devolve os IDs sem
+    // repeticao, na ordem da lista, e os trechos em que nenhum ID foi achado (o endereco
+    // antigo do buscatextual, com id=K..., nao traz o ID de 16 digitos).
+    _idsLattesDaLista: function (texto) {
+        const ids = [], vistos = new Set(), naoReconhecidos = [];
+        String(texto || '').split(/[\s,;]+/).forEach(t => {
+            if (!t) return;
+            const achados = t.match(/(?<!\d)\d{16}(?!\d)/g);
+            if (!achados) { naoReconhecidos.push(t); return; }
+            achados.forEach(id => { if (!vistos.has(id)) { vistos.add(id); ids.push(id); } });
+        });
+        return { ids, naoReconhecidos };
+    },
+
+    // customId com mais um ID de grupo (ou varios, separados por virgula), sem repetir.
+    _comIdDeGrupo: function (customId, grupo) {
+        const atuais = String(customId || '').split(',').map(s => s.trim()).filter(Boolean);
+        String(grupo || '').split(',').map(s => s.trim()).filter(Boolean)
+            .forEach(id => { if (!atuais.includes(id)) atuais.push(id); });
+        return atuais.join(', ');
+    },
+
+    // Carrega (ou atualiza) pela API do Lattes os curriculos de uma lista de IDs e marca
+    // todos com o ID de grupo. Usa atualizarCvsPelaApi, portanto o mesmo caminho de
+    // gravacao de um CV aberto na pagina. pularExistentes: quem ja esta no banco nao e
+    // lido de novo, so recebe o ID. O ID de grupo vai para todo CV da lista que estiver no
+    // banco ao fim, inclusive os que ja estavam e falharam na leitura.
+    carregarCvsPorLista: async function (ids, grupoId, opcoes, aoAvancar, deveParar) {
+        const lista = (Array.isArray(ids) ? ids : []).filter(id => /^\d{16}$/.test(String(id || '')));
+        const pular = !!(opcoes && opcoes.pularExistentes);
+        const doBanco = (db) => new Set(db.filter(cv => !cv.isProcesso && cv.lattesId).map(cv => String(cv.lattesId)));
+        const antes = doBanco(await this.getDB(false));
+        const aLer = pular ? lista.filter(id => !antes.has(id)) : lista;
+        const r = await this.atualizarCvsPelaApi(aLer, aoAvancar, deveParar);
+        r.pulados = lista.length - aLer.length;
+
+        const depois = await this.getDB(false);
+        const presentes = doBanco(depois);
+        r.novos = lista.filter(id => !antes.has(id) && presentes.has(id)).length;
+        r.comId = 0;
+        const grupo = String(grupoId || '').trim();
+        if (grupo) {
+            const mudados = [];
+            const marcados = new Set();
+            depois.forEach(cv => {
+                if (cv.isProcesso || !lista.includes(String(cv.lattesId || ''))) return;
+                marcados.add(String(cv.lattesId));
+                const novo = this._comIdDeGrupo(cv.customId, grupo);
+                if (novo !== String(cv.customId || '')) { cv.customId = novo; mudados.push(cv); }
+            });
+            if (mudados.length) await this.saveCVs(mudados);
+            r.comId = marcados.size;
+        }
+        return r;
+    },
+
     // A data ISO cai no dia de hoje (no fuso do navegador)?
     _ehHoje: function (iso, agora) {
         if (!iso) return false;
@@ -2597,6 +2655,158 @@ window.JCRDBTools = {
         } catch (e) {
             return null;
         }
+    },
+
+    // Dialogo "Carregar CVs por lista" da pagina do banco: caixa para colar IDs Lattes ou
+    // enderecos de CVs, campo do ID de grupo (com os IDs ja usados como sugestao) e a
+    // opcao de nao reler quem ja esta no banco. A leitura e pela API do Lattes, um CV de
+    // cada vez; durante ela o botao principal cancela. aoFechar(grupoId) e chamado ao
+    // fechar depois de uma leitura, para a pagina remontar a tabela. Sem handler inline:
+    // a CSP da pagina da extensao bloqueia.
+    dialogoCarregarLista: function (targetTab, idsExistentes, aoFechar) {
+        const alvo = (targetTab && !targetTab.closed && targetTab.document) ? targetTab : window;
+        const doc = alvo.document;
+        if (!doc || !doc.body) return;
+        const el = (tag, css, texto) => {
+            const e = doc.createElement(tag);
+            if (css) e.style.cssText = css;
+            if (texto !== undefined) e.textContent = texto;
+            return e;
+        };
+        const estiloBtn = 'padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold;';
+        const btnPrincipal = estiloBtn + ' background: #16a085; color: white; border: none;';
+        const btnNeutro = estiloBtn + ' background: #ECEFF1; color: #37474F; border: 1px solid #CFD8DC;';
+
+        const fundo = el('div', 'position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 10000; display: flex; align-items: center; justify-content: center;');
+        const cartao = el('div', 'background: #fff; border-radius: 8px; padding: 22px; width: min(640px, 92vw); max-height: 90vh; overflow: auto; box-shadow: 0 8px 30px rgba(0,0,0,0.35); font-family: \'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; color: #333; box-sizing: border-box;');
+        const titulo = el('h3', 'margin: 0 0 10px 0; color: #16a085;', '⚡ Carregar CVs por lista');
+        const explica = el('p', 'margin: 0 0 12px 0; font-size: 0.9em; line-height: 1.5; color: #555;');
+        explica.textContent = 'Cole os IDs Lattes (16 dígitos) ou os endereços dos currículos que contêm o ID, '
+            + 'um por linha ou separados por espaço, vírgula ou ponto e vírgula. Os currículos são lidos '
+            + 'diretamente da base do CNPq, um de cada vez, sem abrir abas.';
+
+        const area = el('textarea', 'width: 100%; height: 150px; padding: 10px; border: 1px solid #A3E4D7; border-radius: 6px; font-family: Consolas, monospace; font-size: 13px; resize: vertical; box-sizing: border-box; line-height: 1.5;');
+        area.placeholder = '1234567890123456\nhttp://lattes.cnpq.br/1234567890123456\nhttps://busca-cv-lattes.cnpq.br/curriculo/1234567890123456';
+        const contagem = el('div', 'margin-top: 6px; font-size: 0.85em; color: #777; min-height: 1.2em;');
+
+        const linhaId = el('div', 'display: flex; align-items: center; gap: 8px; margin-top: 14px;');
+        const rotuloId = el('label', 'font-weight: bold; font-size: 0.9em; white-space: nowrap;', 'ID do grupo:');
+        const inputId = el('input', 'flex: 1; padding: 6px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.95em;');
+        inputId.type = 'text';
+        inputId.placeholder = 'ex.: DEPTO (opcional)';
+        inputId.title = 'Este ID é acrescentado a todos os CVs da lista que estiverem no banco ao final, sem apagar os IDs que eles já têm.';
+        const listaSugestoes = doc.createElement('datalist');
+        listaSugestoes.id = 'jcr-lista-ids-grupo';
+        (Array.isArray(idsExistentes) ? idsExistentes : []).forEach(id => {
+            const o = doc.createElement('option'); o.value = id; listaSugestoes.appendChild(o);
+        });
+        inputId.setAttribute('list', listaSugestoes.id);
+        rotuloId.appendChild(listaSugestoes);
+        linhaId.appendChild(rotuloId);
+        linhaId.appendChild(inputId);
+
+        const linhaPular = el('label', 'display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 0.9em; cursor: pointer;');
+        const caixaPular = doc.createElement('input');
+        caixaPular.type = 'checkbox';
+        linhaPular.appendChild(caixaPular);
+        linhaPular.appendChild(doc.createTextNode('Não reler os CVs que já estão no banco (só recebem o ID)'));
+
+        const progresso = el('div', 'margin-top: 14px; font-size: 0.9em; line-height: 1.5; display: none;');
+        const barra = el('div', 'display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;');
+        const btnCarregar = el('button', btnPrincipal, 'Carregar');
+        const btnFechar = el('button', btnNeutro, 'Fechar');
+        barra.appendChild(btnFechar);
+        barra.appendChild(btnCarregar);
+
+        [titulo, explica, area, contagem, linhaId, linhaPular, progresso, barra].forEach(n => cartao.appendChild(n));
+        fundo.appendChild(cartao);
+        doc.body.appendChild(fundo);
+        area.focus();
+
+        let lidos = this._idsLattesDaLista('');
+        const atualizarContagem = () => {
+            lidos = this._idsLattesDaLista(area.value);
+            const partes = [`${lidos.ids.length} ID(s) Lattes reconhecido(s)`];
+            if (lidos.naoReconhecidos.length) {
+                const amostra = lidos.naoReconhecidos.slice(0, 3).map(t => t.length > 40 ? t.slice(0, 40) + '…' : t).join('  ');
+                partes.push(`${lidos.naoReconhecidos.length} trecho(s) sem ID ignorado(s): ${amostra}${lidos.naoReconhecidos.length > 3 ? ' …' : ''}`);
+            }
+            contagem.textContent = area.value.trim() ? partes.join(' · ') : '';
+            contagem.style.color = lidos.naoReconhecidos.length ? '#E65100' : '#777';
+            btnCarregar.disabled = lidos.ids.length === 0;
+            btnCarregar.style.opacity = btnCarregar.disabled ? '0.5' : '1';
+        };
+        area.addEventListener('input', atualizarContagem);
+        atualizarContagem();
+
+        let estado = 'editando';   // editando | lendo | concluido
+        let cancelar = false;
+        let grupoUsado = '';
+        const fechar = () => {
+            if (estado === 'lendo') return;   // cancelar antes de fechar
+            if (fundo.parentNode) fundo.parentNode.removeChild(fundo);
+            doc.removeEventListener('keydown', esc);
+            if (estado === 'concluido' && typeof aoFechar === 'function') aoFechar(grupoUsado);
+        };
+        const esc = (e) => { if (e.key === 'Escape') fechar(); };
+        doc.addEventListener('keydown', esc);
+        btnFechar.addEventListener('click', fechar);
+        fundo.addEventListener('click', (e) => { if (e.target === fundo) fechar(); });
+
+        btnCarregar.addEventListener('click', async () => {
+            if (estado === 'lendo') {
+                cancelar = true;
+                btnCarregar.disabled = true;
+                btnCarregar.textContent = 'Cancelando…';
+                return;
+            }
+            if (estado === 'concluido' || lidos.ids.length === 0) return;
+            estado = 'lendo';
+            grupoUsado = inputId.value.trim();
+            [area, inputId, caixaPular].forEach(c => { c.disabled = true; });
+            btnFechar.disabled = true;
+            btnFechar.style.opacity = '0.5';
+            btnCarregar.textContent = '✖ Cancelar leitura';
+            btnCarregar.style.background = '#c0392b';
+            progresso.style.display = 'block';
+            progresso.style.color = '#333';
+            progresso.textContent = `Lendo 0 de ${lidos.ids.length}…`;
+
+            let r = null, erro = null;
+            try {
+                r = await this.carregarCvsPorLista(lidos.ids, grupoUsado, { pularExistentes: caixaPular.checked },
+                    (feitos, total) => { if (!cancelar) progresso.textContent = `Lendo ${feitos} de ${total}…`; },
+                    () => cancelar);
+            } catch (e) {
+                erro = e;
+            }
+
+            estado = 'concluido';
+            btnFechar.disabled = false;
+            btnFechar.style.opacity = '1';
+            btnCarregar.style.display = 'none';
+            progresso.innerHTML = '';
+            if (erro) {
+                progresso.style.color = '#c62828';
+                progresso.textContent = 'Erro: ' + String(erro && erro.message || erro);
+                return;
+            }
+            const linhas = [`${r.atualizados} currículo(s) lido(s) e gravado(s), ${r.novos} novo(s) no banco.`];
+            if (r.pulados) linhas.push(`${r.pulados} já estava(m) no banco e não foi(ram) relido(s).`);
+            if (r.cancelados) linhas.push(`${r.cancelados} não lido(s): leitura cancelada.`);
+            if (grupoUsado) linhas.push(`ID "${grupoUsado}" em ${r.comId} CV(s).`);
+            linhas.forEach(t => progresso.appendChild(el('div', '', t)));
+            if (r.falhas.length) {
+                const titFalhas = el('div', 'margin-top: 8px; color: #E65100; font-weight: bold;', `${r.falhas.length} com falha:`);
+                const caixaFalhas = el('textarea', 'width: 100%; height: 80px; margin-top: 4px; font-family: Consolas, monospace; font-size: 12px; box-sizing: border-box; color: #555;');
+                caixaFalhas.readOnly = true;
+                caixaFalhas.value = r.falhas.map(f => `${f.id}  ${f.erro}`).join('\n');
+                progresso.appendChild(titFalhas);
+                progresso.appendChild(caixaFalhas);
+                console.warn('[JCRLattes] Falhas ao carregar CVs pela API:', r.falhas);
+            }
+            btnFechar.focus();
+        });
     },
 
     showAlert: function (msg, targetTab = null) {
@@ -3149,6 +3359,7 @@ window.JCRDBTools = {
                             <option value="portrait"${this.dbPrintOrientation === 'portrait' ? ' selected' : ''}>🖨️ Retrato</option>
                         </select>`}
                         <button id="refreshBtn" class="btn btn-refresh" title="Relê o banco e remonta a tabela">🔄 <span class="rotulo-curto">Atualizar<span class="rotulo-longo"> Lista</span></span></button>
+                        ${isProcessoOnly || !(window.JCRLattesApi && window.JCRLattesApi.ATIVA) ? '' : `<button id="loadListBtn" class="btn btn-export" style="background-color: #16a085;" title="Carrega um conjunto de CVs a partir de uma lista de IDs Lattes ou endereços de currículos, direto da base do CNPq, e marca todos com um ID de grupo">⚡ <span class="rotulo-curto">Carregar<span class="rotulo-longo"> CVs por lista</span></span></button>`}
                         ${isProcessoOnly ? '' : `<button id="exportBtn" class="btn btn-export" title="Exporta a tabela em CSV, pronta para o Excel. Com CVs marcados, exporta só os marcados; sem nenhum, a lista inteira.">📊 <span class="rotulo-curto">Exportar<span class="rotulo-longo"> (CSV)</span></span></button>`}
                         <button id="exportJsonBtn" class="btn btn-export" style="background-color: #f39c12;" title="Backup do banco inteiro em JSON">📥 <span class="rotulo-curto">Backup<span class="rotulo-longo"> (JSON)</span></span></button>
                         <button id="importJsonBtn" class="btn btn-export" style="background-color: #8e44ad;" title="Restaura o banco a partir de um arquivo JSON de backup">📤 <span class="rotulo-curto">Restaurar<span class="rotulo-longo"> (JSON)</span></span></button>
@@ -3505,6 +3716,19 @@ window.JCRDBTools = {
                         this.viewDB(newTab, { processOnly: isProcessoOnly });
                     });
                 }
+            });
+        }
+
+        const loadListBtn = newTab.document.getElementById('loadListBtn');
+        if (loadListBtn) {
+            loadListBtn.addEventListener('click', async () => {
+                const idsGrupo = Array.from(new Set((await this.getDB(false))
+                    .flatMap(cv => String(cv.customId || '').split(',').map(s => s.trim()).filter(Boolean)))).sort();
+                this.dialogoCarregarLista(newTab, idsGrupo, (grupo) => {
+                    // a tabela volta ja filtrada pelo ID do grupo carregado
+                    if (grupo) this.idFilter = grupo;
+                    this.viewDB(newTab, { processOnly: isProcessoOnly });
+                });
             });
         }
 

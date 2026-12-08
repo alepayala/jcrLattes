@@ -1692,3 +1692,94 @@ describe('atualizarCvsPelaApi: cancelamento', () => {
         assert.strictEqual(r.falhas.length, 0);
     });
 });
+
+describe('_idsLattesDaLista', () => {
+    test('aceita IDs soltos e enderecos dos dois sites, com qualquer separador', () => {
+        const r = B._idsLattesDaLista('1111111111111111\nhttp://lattes.cnpq.br/2222222222222222, '
+            + 'https://busca-cv-lattes.cnpq.br/curriculo/3333333333333333;4444444444444444  5555555555555555');
+        assert.deepStrictEqual(r.ids, ['1111111111111111', '2222222222222222', '3333333333333333', '4444444444444444', '5555555555555555']);
+        assert.deepStrictEqual(r.naoReconhecidos, []);
+    });
+    test('tira repeticoes e mantem a ordem da lista', () => {
+        const r = B._idsLattesDaLista('2222222222222222 1111111111111111 http://lattes.cnpq.br/2222222222222222');
+        assert.deepStrictEqual(r.ids, ['2222222222222222', '1111111111111111']);
+    });
+    test('numero com mais ou menos de 16 digitos nao e ID; endereco antigo com K nao traz ID', () => {
+        const r = B._idsLattesDaLista('12345678901234567 123456789012345 '
+            + 'http://buscatextual.cnpq.br/buscatextual/visualizacv.do?id=K4787000A1');
+        assert.deepStrictEqual(r.ids, []);
+        assert.strictEqual(r.naoReconhecidos.length, 3);
+    });
+    test('texto vazio', () => {
+        assert.deepStrictEqual(B._idsLattesDaLista(''), { ids: [], naoReconhecidos: [] });
+        assert.deepStrictEqual(B._idsLattesDaLista(null), { ids: [], naoReconhecidos: [] });
+    });
+});
+
+describe('_comIdDeGrupo', () => {
+    test('acrescenta sem repetir e sem apagar os IDs que ja havia', () => {
+        assert.strictEqual(B._comIdDeGrupo('', 'DEPTO'), 'DEPTO');
+        assert.strictEqual(B._comIdDeGrupo('PPG, INCT', 'DEPTO'), 'PPG, INCT, DEPTO');
+        assert.strictEqual(B._comIdDeGrupo('PPG, DEPTO', 'DEPTO'), 'PPG, DEPTO');
+        assert.strictEqual(B._comIdDeGrupo(undefined, 'A, B'), 'A, B');
+        assert.strictEqual(B._comIdDeGrupo('PPG', ''), 'PPG');
+    });
+});
+
+describe('carregarCvsPorLista', () => {
+    const A = '1111111111111111', N = '2222222222222222', F = '3333333333333333';
+    let banco, lidos, orig;
+    before(() => { orig = { get: B.getDB, save: B.saveCVs, api: B.atualizarCvPelaApi }; });
+    after(() => { B.getDB = orig.get; B.saveCVs = orig.save; B.atualizarCvPelaApi = orig.api; });
+    const preparar = () => {
+        banco = [
+            { name: 'Ana Antiga', lattesId: A, customId: 'PPG' },
+            { name: 'Proposta', lattesId: N, isProcesso: true, processId: '123', customId: '' }
+        ];
+        lidos = [];
+        B.getDB = async () => banco.map(cv => Object.assign({}, cv));
+        B.saveCVs = async (lista) => {
+            lista.forEach(cv => {
+                const i = banco.findIndex(b => !b.isProcesso && b.lattesId === cv.lattesId);
+                if (i >= 0) banco[i] = Object.assign({}, cv); else banco.push(Object.assign({}, cv));
+            });
+        };
+        B.atualizarCvPelaApi = async (id) => {
+            lidos.push(id);
+            if (id === F) throw new Error('falhou');
+            if (!banco.some(b => !b.isProcesso && b.lattesId === id)) banco.push({ name: 'Nova ' + id, lattesId: id, customId: '' });
+        };
+    };
+
+    test('le todos, conta os novos e marca com o ID quem esta no banco ao fim', async () => {
+        preparar();
+        const r = await B.carregarCvsPorLista([A, N, F], 'DEPTO', {});
+        assert.deepStrictEqual(lidos, [A, N, F]);
+        assert.strictEqual(r.atualizados, 2);
+        assert.strictEqual(r.novos, 1);
+        assert.strictEqual(r.falhas.length, 1);
+        assert.strictEqual(r.comId, 2);
+        const ana = banco.find(b => b.lattesId === A && !b.isProcesso);
+        const nova = banco.find(b => b.lattesId === N && !b.isProcesso);
+        assert.strictEqual(ana.customId, 'PPG, DEPTO');
+        assert.strictEqual(nova.customId, 'DEPTO');
+        // a proposta com o mesmo lattesId nao recebe o ID de grupo
+        assert.strictEqual(banco.find(b => b.isProcesso).customId, '');
+    });
+
+    test('pularExistentes: quem ja esta no banco so recebe o ID', async () => {
+        preparar();
+        const r = await B.carregarCvsPorLista([A, N], 'DEPTO', { pularExistentes: true });
+        assert.deepStrictEqual(lidos, [N]);
+        assert.strictEqual(r.pulados, 1);
+        assert.strictEqual(r.comId, 2);
+    });
+
+    test('sem ID de grupo, ninguem muda de ID', async () => {
+        preparar();
+        const r = await B.carregarCvsPorLista([A], '', {});
+        assert.strictEqual(r.comId, 0);
+        assert.strictEqual(banco[0].customId, 'PPG');
+    });
+});
+
