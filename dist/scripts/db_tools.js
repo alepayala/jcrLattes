@@ -3062,13 +3062,18 @@ window.JCRDBTools = {
                 <style>
                     body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; background-color: #f5f5f5; color: #333; }
                     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; background: #fff; padding: 15px 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); width: 100%; margin-left: auto; margin-right: auto; box-sizing: border-box; }
-                    h1 { margin: 0; color: #1565C0; font-size: 24px; }
-                    .btn { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px; transition: background 0.2s; }
+                    h1 { margin: 0; color: #1565C0; font-size: 24px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                    /* Barra de botoes do topo. Em tela estreita (notebook) ela nao quebra em
+                       duas linhas: os rotulos encurtam em dois passos -- primeiro some a
+                       parte longa (.rotulo-longo), depois a curta (.rotulo-curto) e fica so
+                       o icone. A dica de cada botao continua dizendo o que ele faz. */
+                    .barra-topo { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; }
+                    .btn { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap; transition: background 0.2s; }
                     .btn-export { background-color: #2E7D32; color: white; }
                     .btn-export:hover { background-color: #1B5E20; }
-                    .btn-clear { background-color: #d32f2f; color: white; margin-left: 10px; }
+                    .btn-clear { background-color: #d32f2f; color: white; margin-left: 2px; }
                     .btn-clear:hover { background-color: #b71c1c; }
-                    .btn-refresh { background-color: #1976D2; color: white; margin-right: 10px; }
+                    .btn-refresh { background-color: #1976D2; color: white; }
                     .btn-refresh:hover { background-color: #1565C0; }
                     .btn-view-report { background-color: #E3F2FD; color: #333; padding: 4px 6px; font-size: 14px; margin-right: 5px; border: 1px solid #90CAF9; border-radius: 4px; }
                     .btn-view-report:hover { background-color: #BBDEFB; }
@@ -3097,6 +3102,20 @@ window.JCRDBTools = {
                     tr:hover { background-color: #f9f9f9; }
                     .name-cell { min-width: 150px; }
 
+                    /* Os dois cortes vieram de medir a barra: com os rotulos inteiros ela
+                       pede ~1640px (titulo incluido), so com a primeira palavra ~1140px e
+                       so com os icones ~750px; os cortes ficam acima disso, com folga. */
+                    @media (max-width: 1650px) {
+                        .rotulo-longo { display: none; }
+                        .btn { padding: 7px 11px; font-size: 13px; }
+                        h1 { font-size: 21px; }
+                    }
+                    @media (max-width: 1250px) {
+                        .rotulo-curto { display: none; }
+                        .btn { padding: 7px 9px; }
+                        h1 { font-size: 19px; }
+                    }
+
                     @media print {
                         * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                         body { background: #fff !important; padding: 0 !important; }
@@ -3123,18 +3142,18 @@ window.JCRDBTools = {
             <body>
                 <style id="print-orientation-style">@page { size: ${this.dbPrintOrientation}; }</style>
                 <div class="header">
-                    <h1>${this._esc(headerTitle)}</h1>
-                    <div>
-                        ${isProcessoOnly ? '' : `<select id="print-orientation-select" title="Orientação da página na impressão" style="padding: 7px; margin-right: 10px; border-radius: 4px; border: 1px solid #ccc; background: white; cursor: pointer;">
+                    <h1 title="${this._esc(headerTitle)}">${this._esc(headerTitle)}</h1>
+                    <div class="barra-topo">
+                        ${isProcessoOnly ? '' : `<select id="print-orientation-select" title="Orientação da página na impressão" style="padding: 7px; border-radius: 4px; border: 1px solid #ccc; background: white; cursor: pointer;">
                             <option value="landscape"${this.dbPrintOrientation === 'landscape' ? ' selected' : ''}>🖨️ Paisagem</option>
                             <option value="portrait"${this.dbPrintOrientation === 'portrait' ? ' selected' : ''}>🖨️ Retrato</option>
                         </select>`}
-                        <button id="refreshBtn" class="btn btn-refresh">🔄 Atualizar Lista</button>
-                        ${isProcessoOnly ? '' : `<button id="exportBtn" class="btn btn-export" title="Exporta a tabela em CSV, pronta para o Excel. Com CVs marcados, exporta só os marcados; sem nenhum, a lista inteira.">📊 Exportar (CSV)</button>`}
-                        <button id="exportJsonBtn" class="btn btn-export" style="background-color: #f39c12;">📥 Backup (JSON)</button>
-                        <button id="importJsonBtn" class="btn btn-export" style="background-color: #8e44ad;">📤 Restaurar (JSON)</button>
+                        <button id="refreshBtn" class="btn btn-refresh" title="Relê o banco e remonta a tabela">🔄 <span class="rotulo-curto">Atualizar<span class="rotulo-longo"> Lista</span></span></button>
+                        ${isProcessoOnly ? '' : `<button id="exportBtn" class="btn btn-export" title="Exporta a tabela em CSV, pronta para o Excel. Com CVs marcados, exporta só os marcados; sem nenhum, a lista inteira.">📊 <span class="rotulo-curto">Exportar<span class="rotulo-longo"> (CSV)</span></span></button>`}
+                        <button id="exportJsonBtn" class="btn btn-export" style="background-color: #f39c12;" title="Backup do banco inteiro em JSON">📥 <span class="rotulo-curto">Backup<span class="rotulo-longo"> (JSON)</span></span></button>
+                        <button id="importJsonBtn" class="btn btn-export" style="background-color: #8e44ad;" title="Restaura o banco a partir de um arquivo JSON de backup">📤 <span class="rotulo-curto">Restaurar<span class="rotulo-longo"> (JSON)</span></span></button>
                         <input type="file" id="importJsonInput" style="display:none" accept=".json">
-                        <button id="clearBtn" class="btn btn-clear">🗑️ Apagar Banco de Dados</button>
+                        <button id="clearBtn" class="btn btn-clear" title="Apaga o banco de dados">🗑️ <span class="rotulo-curto">Apagar<span class="rotulo-longo"> Banco de Dados</span></span></button>
                     </div>
                 </div>
                 <div class="table-container">
