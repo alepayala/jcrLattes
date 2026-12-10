@@ -723,10 +723,11 @@ function annotateLattesPage(highJcr, lowJcr, authorNames) {
     // novo nao permite confirma-los. "Ultimo" voltou, mas so nesta pagina se ela for a
     // do formato antigo (AUTORIA_COMPLETA). "Primeiro" vale sempre.
     const U = window.JCRReportUtils;
+    const gcAqui = U.GRANDES_COLABORACOES_ATIVAS && AUTORIA_COMPLETA;
     const partesAutoria = [];
     if (U.NUMERO_DE_AUTORES_ATIVO) {
-      partesAutoria.push(`${pubInfo.authorsTruncated ? '≥ ' : ''}${pubInfo.authorCount} autor${pubInfo.authorCount !== 1 ? 'es' : ''}${pubInfo.hasEtAl && U.GRANDES_COLABORACOES_ATIVAS ? ' + et al.' : ''}`);
-    } else if (pubInfo.hasEtAl && U.GRANDES_COLABORACOES_ATIVAS) {
+      partesAutoria.push(`${pubInfo.authorsTruncated ? '≥ ' : ''}${pubInfo.authorCount} autor${pubInfo.authorCount !== 1 ? 'es' : ''}${pubInfo.hasEtAl && gcAqui ? ' + et al.' : ''}`);
+    } else if (pubInfo.hasEtAl && gcAqui) {
       partesAutoria.push('grande colaboração');
     }
     if (pubInfo.isFirstAuthor) {
@@ -1081,7 +1082,7 @@ function montarPainelDoCv(stats, startYearRecent, startYearLast10, startYearCust
             <th class="jcr-main-header-extra" rowspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgTotal};" title="Quantidade total de artigos">Qtd</th>
             <th class="jcr-main-header-extra" colspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: #ffffff;" title="Métricas de Fator de Impacto (JCR)">JCR</th>
             <th class="jcr-main-header-extra" colspan="3" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="Estatísticas de Autoria">Autores</th>
-            <th class="jcr-main-header-extra" rowspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; vertical-align: middle; text-align: center;" title="${escHtml(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? 'Grandes Colaborações (et al. ou COLLABORATION)' : window.JCRReportUtils.TEXTO_GC_DESABILITADA)}">GC${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS)}</th>
+            <th class="jcr-main-header-extra" rowspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; vertical-align: middle; text-align: center;" title="${escHtml(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && AUTORIA_COMPLETA ? 'Grandes Colaborações (et al. ou COLLABORATION)' : (window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? window.JCRReportUtils.TEXTO_GC_DESABILITADA : window.JCRReportUtils.TEXTO_DESABILITADO))}">GC${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && AUTORIA_COMPLETA)}</th>
             <th class="jcr-main-header-extra" colspan="2" style="display: ${jcrTablesState.publicacoes ? 'none' : ''}; padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgHigh};" title="Artigos com Fator de Impacto Alto">
               JCR Alto (≥ ${highJcr})
             </th>
@@ -1447,7 +1448,7 @@ async function injectReportTable(stats, startYearRecent, startYearLast10, startY
       isFirst: el.getAttribute('data-is-first') === 'true',
       // "ultimo autor" desligado: ninguem e ultimo para os filtros (vira "outras posicoes")
       isLast: window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && AUTORIA_COMPLETA && el.getAttribute('data-is-last') === 'true',
-      isGc: window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && el.getAttribute('data-is-gc') === 'true'
+      isGc: window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && AUTORIA_COMPLETA && el.getAttribute('data-is-gc') === 'true'
     };
   });
 

@@ -1869,3 +1869,57 @@ describe('indicadores de autoria: só valem no CV lido no formato antigo', () =>
         });
     });
 });
+
+// A GC segue o mesmo desenho do último autor e da média: no formato antigo o leitor
+// só marca hasEtAl a partir de AUTORES_GRANDE_COLABORACAO (21), então a contagem é
+// uma grande colaboração de verdade. No site novo o mesmo "et.al" pode ser apenas a
+// lista cortada, e os dois casos não se distinguem.
+describe('grandes colaborações: contagem só vale no CV do formato antigo', () => {
+    const U = globalThis.JCRReportUtils;
+
+    describe('coluna GC da tabela do banco', () => {
+        const antigo = { name: 'Ana Lins', gcCount: 7, lidoNoLattesNovo: false };
+        const novo = { name: 'Bruno Sá', gcCount: 7, lidoNoLattesNovo: true };
+
+        test('CV do formato antigo mostra o número', () => {
+            assert.strictEqual(B._valorColuna(antigo, 'gcCount'), 7);
+        });
+
+        test('CV do site novo fica com traço, nunca com zero', () => {
+            assert.strictEqual(B._valorColuna(novo, 'gcCount'), '—');
+        });
+
+        test('com o interruptor geral desligado, nem o formato antigo mostra', () => {
+            const antes = U.GRANDES_COLABORACOES_ATIVAS;
+            U.GRANDES_COLABORACOES_ATIVAS = false;
+            try {
+                assert.strictEqual(B._valorColuna(antigo, 'gcCount'), '—');
+            } finally {
+                U.GRANDES_COLABORACOES_ATIVAS = antes;
+            }
+        });
+    });
+
+    describe('filtro de autoria do relatório', () => {
+        const base = {
+            highJcr: 7, lowJcr: 1.5,
+            showHighJcr: true, showMidJcr: true, showLowJcr: true, showNoJcr: true,
+            showAuthorFirst: true, showAuthorLast: true, showAuthorOthers: true, showAuthorGc: true,
+            targetAuthorRank: 1,
+        };
+        const est = (extra) => Object.assign({}, base, extra || {});
+        const gc = { jif: 9, authorRank: 3, authorCount: 30, hasEtAl: true };
+
+        test('CV do formato antigo: o artigo é GC e some ao desligar o filtro de GC', () => {
+            const st = est({ autoriaConfiavel: true });
+            assert.strictEqual(B._filtrarPublicacoes([gc], st).length, 1);
+            assert.strictEqual(B._filtrarPublicacoes([gc], est({ autoriaConfiavel: true, showAuthorGc: false })).length, 0);
+        });
+
+        test('CV do site novo: o artigo não é GC, cai em "outras posições"', () => {
+            const st = { autoriaConfiavel: false };
+            assert.strictEqual(B._filtrarPublicacoes([gc], est(Object.assign({ showAuthorGc: false }, st))).length, 1);
+            assert.strictEqual(B._filtrarPublicacoes([gc], est(Object.assign({ showAuthorOthers: false }, st))).length, 0);
+        });
+    });
+});

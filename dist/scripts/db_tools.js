@@ -429,7 +429,8 @@ window.JCRDBTools = {
         // com um zero. Ver autoriaConfiavel em report_utils.js.
         if (key === 'lastAuthorCount' &&
             !(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && window.JCRReportUtils.autoriaConfiavel(cv))) return '—';
-        if (key === 'gcCount' && !window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS) return '—';
+        if (key === 'gcCount' &&
+            !(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && window.JCRReportUtils.autoriaConfiavel(cv))) return '—';
         return cv[key];
     },
 
@@ -582,7 +583,7 @@ window.JCRDBTools = {
             const ehUltimo = !(window.JCRReportUtils.ULTIMO_AUTOR_ATIVO && st.autoriaConfiavel) ? false : pub.isLastAuthor !== undefined
                 ? pub.isLastAuthor
                 : (pub.authorRank === pub.authorCount && !pub.hasEtAl && pub.authorCount > 1);
-            const ehGc = window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && !!pub.hasEtAl;
+            const ehGc = window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && st.autoriaConfiavel && !!pub.hasEtAl;
             // "Outros" e o complemento: quem nao e primeiro, nem ultimo, nem GC.
             const ehOutro = !ehPrimeiro && !ehUltimo && !ehGc;
 
@@ -3489,9 +3490,14 @@ window.JCRDBTools = {
                         label += window.JCRReportUtils.avisoSeNao(!algumSemAutoria);
                     }
                 }
-                if (m.key === 'gcCount' && !window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS) {
-                    title = window.JCRReportUtils.TEXTO_GC_DESABILITADA;
-                    label += window.JCRReportUtils.AVISO_COLUNA;
+                if (m.key === 'gcCount') {
+                    if (!window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS) {
+                        title = window.JCRReportUtils.TEXTO_DESABILITADO;
+                        label += window.JCRReportUtils.AVISO_COLUNA;
+                    } else {
+                        title = m.title + '. Fica com — nos currículos lidos na nova Plataforma Lattes, onde o “et.al” não distingue uma grande colaboração de uma lista de autores cortada.';
+                        label += window.JCRReportUtils.avisoSeNao(!algumSemAutoria);
+                    }
                 }
                 // Bolsa no banco de CVs: o Lattes novo (pagina e API) informa a bolsa VIGENTE.
                 // Quando ele nao informa nenhuma, o banco mantem a ultima que conhecia
@@ -4507,7 +4513,9 @@ window.JCRDBTools = {
             newTab.document.getElementById('gstat-membros').innerText = groupCvs.length;
             newTab.document.getElementById('gstat-total').innerText = stats.all.total.count;
             newTab.document.getElementById('gstat-jcr').innerText = stats.all.total.countWithJcr;
-            newTab.document.getElementById('gstat-gc').innerText = window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? stats.all.total.gcCount : '—';
+            newTab.document.getElementById('gstat-gc').innerText =
+                (window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && window.JCRReportUtils.autoriaConfiavelNoGrupo(groupCvs))
+                    ? stats.all.total.gcCount : '—';
             newTab.document.getElementById('gstat-citacoes').innerText = stats.all.citations.wos.sum;
             newTab.document.getElementById('gstat-hindex').innerText = stats.all.citations.wos.hIndex;
             
@@ -5885,7 +5893,7 @@ window.JCRDBTools = {
                         <th rowspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgTotal};">Total</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center;">Impacto (Σ)</th>
                         <th colspan="3" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgTotal};">Autoria</th>
-                        <th rowspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center;"${window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? '' : ` title="${window.JCRReportUtils._esc(window.JCRReportUtils.TEXTO_GC_DESABILITADA)}"`}>GC${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS)}</th>
+                        <th rowspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center;"${window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && state.autoriaConfiavel ? '' : ` title="${window.JCRReportUtils._esc(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS ? window.JCRReportUtils.TEXTO_GC_DESABILITADA : window.JCRReportUtils.TEXTO_DESABILITADO)}"`}>GC${window.JCRReportUtils.avisoSeNao(window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && state.autoriaConfiavel)}</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgHigh};">Alto (≥${state.highJcr})</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgMid};">Médio</th>
                         <th colspan="2" style="padding: 8px; border-left: 1px solid #ccc; text-align: center; background-color: ${bgLow};">Baixo (<${state.lowJcr})</th>

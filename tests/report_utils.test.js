@@ -1717,3 +1717,82 @@ describe('histograma: a barra GC segue o interruptor das grandes colaboracoes', 
         });
     });
 });
+
+describe('GC na linha de totais: número no formato antigo, traço no site novo', () => {
+    const faixa = { count: 0, sum: 0 };
+    const dados = { total: { count: 5, sum: 0, countWithJcr: 0, firstAuthorCount: 1, lastAuthorCount: 1,
+                             gcCount: 7, sumAuthorsNonGc: 0, countNonGc: 0 },
+                    high: faixa, mid: faixa, low: faixa, noJcr: 0 };
+    // a celula de GC e a unica com borda esquerda forte (1px solid #ccc) na linha
+    const celulaGc = (html) => html.split('border-left: 1px solid #ccc')[1].split('</td>')[0];
+
+    test('CV do formato antigo mostra a contagem, sem dica de alerta', () => {
+        const td = celulaGc(R.generateRow('Total', dados, true));
+        assert.ok(td.includes('<strong>7</strong>'), 'devia mostrar o 7');
+        assert.ok(!td.includes('title='), 'nao devia ter dica de desabilitado');
+    });
+
+    test('CV do site novo fica com traço e explica o et.al ambíguo', () => {
+        const td = celulaGc(R.generateRow('Total', dados, false));
+        assert.ok(td.includes('<strong>—</strong>'));
+        assert.ok(td.includes(R._esc(R.TEXTO_GC_DESABILITADA)),
+            'a dica devia ser a do et.al ambiguo da Plataforma nova');
+    });
+
+    test('com o interruptor geral desligado, a dica volta a ser a genérica', () => {
+        const antes = R.GRANDES_COLABORACOES_ATIVAS;
+        R.GRANDES_COLABORACOES_ATIVAS = false;
+        try {
+            const td = celulaGc(R.generateRow('Total', dados, true));
+            assert.ok(td.includes('<strong>—</strong>'));
+            assert.ok(td.includes(R._esc(R.TEXTO_DESABILITADO)));
+        } finally {
+            R.GRANDES_COLABORACOES_ATIVAS = antes;
+        }
+    });
+});
+
+describe('histograma: a barra GC volta junto com o portão por currículo', () => {
+    const gc = [{ impactFactor: '9.0', authorRank: 2, authorCount: 30, hasEtAl: true }];
+
+    test('CV do formato antigo: o artigo vai para a barra GC', () => {
+        const html = R.generateAuthorRankHistogramHTML(gc, 7, 1.5, false, true, true);
+        assert.ok(html.includes('Grandes Colaborações'));
+    });
+
+    test('showGc desmarcado pelo usuário tira a barra e devolve o artigo ao rank', () => {
+        const html = R.generateAuthorRankHistogramHTML(gc, 7, 1.5, false, false, true);
+        assert.ok(!html.includes('Grandes Colaborações'));
+        const col2 = html.split('2º Autor')[0].split('1º Autor')[1];
+        assert.ok(/height: 100%/.test(col2), 'o artigo devia contar no 2o autor');
+    });
+});
+
+// Hoje o histograma so desenha quando a lista de autores vem inteira, entao a guarda
+// da barra GC parece redundante. Ela deixa de ser se o interruptor geral das posicoes
+// for ligado: ai o grafico desenha para qualquer CV, e num do site novo o "et.al" nao
+// pode virar barra de grande colaboracao.
+describe('histograma: com as posições liberadas em geral, a GC ainda olha o currículo', () => {
+    const gc = [{ impactFactor: '9.0', authorRank: 2, authorCount: 30, hasEtAl: true }];
+    const comPosicoesLigadas = (fn) => {
+        const antes = R.POSICAO_DE_AUTOR_ATIVA;
+        R.POSICAO_DE_AUTOR_ATIVA = true;
+        try { return fn(); } finally { R.POSICAO_DE_AUTOR_ATIVA = antes; }
+    };
+
+    test('CV do site novo desenha o gráfico, mas sem barra GC', () => {
+        comPosicoesLigadas(() => {
+            const html = R.generateAuthorRankHistogramHTML(gc, 7, 1.5, false, true, false);
+            assert.ok(html.includes('2º Autor'), 'o grafico devia desenhar');
+            assert.ok(!html.includes('Grandes Colaborações'),
+                'o "et.al" do site novo nao pode virar barra de grande colaboracao');
+        });
+    });
+
+    test('CV do formato antigo continua com a barra GC', () => {
+        comPosicoesLigadas(() => {
+            const html = R.generateAuthorRankHistogramHTML(gc, 7, 1.5, false, true, true);
+            assert.ok(html.includes('Grandes Colaborações'));
+        });
+    });
+});

@@ -56,7 +56,7 @@ window.JCRReportUtils = {
   // grande colaboração de lista cortada. Desligadas, a coluna fica com traços, o filtro
   // fica travado e nenhum artigo é tratado como GC nos filtros de autoria. gcCount e
   // hasEtAl continuam sendo calculados e gravados.
-  GRANDES_COLABORACOES_ATIVAS: false,
+  GRANDES_COLABORACOES_ATIVAS: true,
 
   // Rank alvo em vigor: o pedido, ou 1 enquanto a posição de autoria está desligada.
   rankAlvoEfetivo: function (pedido) {
@@ -237,6 +237,7 @@ window.JCRReportUtils = {
     // inteiro estava desligado. Quem chama informa; sem informar, so o interruptor
     // geral decide (nao trava um controle por omissao de quem montou o dialogo).
     const ultimoAqui = this.ULTIMO_AUTOR_ATIVO && cfg.autoriaConfiavel !== false;
+    const gcAqui = this.GRANDES_COLABORACOES_ATIVAS && cfg.autoriaConfiavel !== false;
     const marc = (v) => (v ? ' checked' : '');
     const caixa = 'border: 1px solid #ddd; border-radius: 6px; padding: 10px 12px; margin: 0;';
     const leg = 'font-weight: bold; padding: 0 4px; color: #333;';
@@ -283,7 +284,7 @@ window.JCRReportUtils = {
         <label style="display: block; cursor: pointer; margin: 3px 0;"><input type="checkbox" id="${ids.autor.first}"${marc(o.filtros.author.first)}> <span id="${ids.rotuloRank}">${rank}º Autor</span></label>
         <label style="display: block; cursor: pointer; margin: 3px 0;${ultimoAqui ? '' : ' color: #999;'}"${ultimoAqui ? '' : ` title="${this.ULTIMO_AUTOR_ATIVO ? this.TEXTO_SO_NO_ANTIGO : this.TEXTO_DESABILITADO}"`}><input type="checkbox" id="${ids.autor.last}"${marc(o.filtros.author.last)}${ultimoAqui ? '' : ' disabled'}> Último autor</label>
         <label style="display: block; cursor: pointer; margin: 3px 0;"><input type="checkbox" id="${ids.autor.others}"${marc(o.filtros.author.others)}> Outras posições</label>
-        <label style="display: block; cursor: pointer; margin: 3px 0;${this.GRANDES_COLABORACOES_ATIVAS ? '' : ' color: #999;'}"${this.GRANDES_COLABORACOES_ATIVAS ? '' : ` title="${this.TEXTO_DESABILITADO}"`}><input type="checkbox" id="${ids.autor.gc}"${marc(o.filtros.author.gc)}${this.GRANDES_COLABORACOES_ATIVAS ? '' : ' disabled'}> Grandes colaborações (et al.)</label>
+        <label style="display: block; cursor: pointer; margin: 3px 0;${gcAqui ? '' : ' color: #999;'}"${gcAqui ? '' : ` title="${this._esc(this.GRANDES_COLABORACOES_ATIVAS ? this.TEXTO_GC_DESABILITADA : this.TEXTO_DESABILITADO)}"`}><input type="checkbox" id="${ids.autor.gc}"${marc(o.filtros.author.gc)}${gcAqui ? '' : ' disabled'}> Grandes colaborações (et al.)</label>
       </fieldset>
       ${periodo}
     </div>
@@ -624,6 +625,12 @@ window.JCRReportUtils = {
     const ultimoOk = this.ULTIMO_AUTOR_ATIVO && autoriaOk === true;
     const mediaOk = this.MEDIA_DE_AUTORES_ATIVA && autoriaOk === true;
     const semAutoria = this.ULTIMO_AUTOR_ATIVO ? this.TEXTO_SO_NO_ANTIGO : this.TEXTO_DESABILITADO;
+    // GC segue o mesmo desenho: no formato antigo o "et.al" so e marcado a partir de
+    // AUTORES_GRANDE_COLABORACAO, entao a contagem vale. Com o interruptor ligado, o
+    // motivo do traco passa a ser o "et.al" ambiguo do site novo -- que e exatamente o
+    // que TEXTO_GC_DESABILITADA explica.
+    const gcOk = this.GRANDES_COLABORACOES_ATIVAS && autoriaOk === true;
+    const semGc = this.GRANDES_COLABORACOES_ATIVAS ? this.TEXTO_GC_DESABILITADA : this.TEXTO_DESABILITADO;
     const bgTotal = '#f8f9fa';
     const bgHigh = this.getSoftColor(this.COLORS.highJcr, 0.85);
     const bgMid = this.getSoftColor(this.COLORS.midJcr, 0.85);
@@ -642,7 +649,7 @@ window.JCRReportUtils = {
         <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"><strong>${data.total.firstAuthorCount}</strong></td>
         <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};"${ultimoOk ? '' : ` title="${semAutoria}"`}><strong>${ultimoOk ? data.total.lastAuthorCount : '—'}</strong></td>
         <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgTotal};" title="${mediaOk ? 'Média de Autores (exclui GC)' : semAutoria}"><strong>${mediaOk ? this.getAvg(data.total.sumAuthorsNonGc, data.total.countNonGc) : '—'}</strong></td>
-        <td style="padding: 8px; border-left: 1px solid #ccc; text-align: center;"${this.GRANDES_COLABORACOES_ATIVAS ? '' : ` title="${this.TEXTO_DESABILITADO}"`}><strong>${this.GRANDES_COLABORACOES_ATIVAS ? data.total.gcCount : '—'}</strong></td>
+        <td style="padding: 8px; border-left: 1px solid #ccc; text-align: center;"${gcOk ? '' : ` title="${this._esc(semGc)}"`}><strong>${gcOk ? data.total.gcCount : '—'}</strong></td>
 
         <td style="padding: 8px; border-left: 1px solid #eee; text-align: center; background-color: ${bgHigh};"><strong>${data.high.count}</strong></td>
         <td style="padding: 8px; text-align: center; background-color: ${bgHigh};">${this.getAvg(data.high.sum, data.high.count)}</td>
@@ -904,7 +911,7 @@ window.JCRReportUtils = {
     // A barra GC so sai quando as grandes colaboracoes estao ligadas -- senao o grafico
     // mostraria um recorte que as tabelas nao mostram. Fora dela, o artigo de 21+ autores
     // nao some do grafico: entra na sua propria posicao, como qualquer outro.
-    const gcSeparado = showGc !== false && this.GRANDES_COLABORACOES_ATIVAS;
+    const gcSeparado = showGc !== false && this.GRANDES_COLABORACOES_ATIVAS && autoriaOk === true;
 
     publications.forEach(pub => {
       let category = 'none';
