@@ -1634,3 +1634,86 @@ describe('textos de dica cabem num atributo title', () => {
         DICAS.forEach(k => assert.strictEqual(R._esc(R[k]), R[k]));
     });
 });
+
+describe('posicaoConfiavel: o histograma de rank volta no formato antigo', () => {
+    const comFlag = (valor, fn) => {
+        const antes = R.POSICAO_DE_AUTOR_ATIVA;
+        R.POSICAO_DE_AUTOR_ATIVA = valor;
+        try { return fn(); } finally { R.POSICAO_DE_AUTOR_ATIVA = antes; }
+    };
+
+    test('o interruptor geral libera para qualquer CV', () => {
+        comFlag(true, () => {
+            assert.strictEqual(R.posicaoConfiavel(false), true);
+            assert.strictEqual(R.posicaoConfiavel(undefined), true);
+        });
+    });
+
+    test('desligado, so passa o CV de lista de autores inteira', () => {
+        comFlag(false, () => {
+            assert.strictEqual(R.posicaoConfiavel(true), true);
+            assert.strictEqual(R.posicaoConfiavel(false), false);
+        });
+    });
+
+    test('nao basta ser verdadeiro por coercao: so o booleano vale', () => {
+        comFlag(false, () => {
+            assert.strictEqual(R.posicaoConfiavel(1), false);
+            assert.strictEqual(R.posicaoConfiavel('sim'), false);
+            assert.strictEqual(R.posicaoConfiavel(undefined), false);
+        });
+    });
+});
+
+describe('generateAuthorRankHistogramHTML: portao por curriculo', () => {
+    const pubs = [
+        { impactFactor: '9.0', authorRank: 1, authorCount: 4 },
+        { impactFactor: '2.0', authorRank: 3, authorCount: 3 },
+    ];
+
+    test('sem o argumento, o grafico nao sai: a falha e para o lado seguro', () => {
+        const html = R.generateAuthorRankHistogramHTML(pubs, 7, 1.5);
+        assert.ok(html.includes(R.TEXTO_SO_NO_ANTIGO));
+        assert.ok(!html.includes('1º Autor'));
+    });
+
+    test('CV do site novo: explica que so sai no formato antigo', () => {
+        const html = R.generateAuthorRankHistogramHTML(pubs, 7, 1.5, false, false, false);
+        assert.ok(html.includes(R.TEXTO_SO_NO_ANTIGO));
+        assert.ok(!html.includes('1º Autor'));
+    });
+
+    test('CV do formato antigo: o grafico sai com o eixo de posicoes', () => {
+        const html = R.generateAuthorRankHistogramHTML(pubs, 7, 1.5, false, false, true);
+        assert.ok(!html.includes(R.TEXTO_SO_NO_ANTIGO));
+        assert.ok(html.includes('1º Autor'));
+        assert.ok(html.includes('3º Autor'));
+    });
+});
+
+describe('histograma: a barra GC segue o interruptor das grandes colaboracoes', () => {
+    const comGc = (valor, fn) => {
+        const antes = R.GRANDES_COLABORACOES_ATIVAS;
+        R.GRANDES_COLABORACOES_ATIVAS = valor;
+        try { return fn(); } finally { R.GRANDES_COLABORACOES_ATIVAS = antes; }
+    };
+    // um artigo de grande colaboracao, em 2o lugar na lista de autores
+    const pubs = [{ impactFactor: '9.0', authorRank: 2, authorCount: 30, hasEtAl: true }];
+
+    test('GC ligada: o artigo vai para a barra GC, fora do eixo de posicoes', () => {
+        comGc(true, () => {
+            const html = R.generateAuthorRankHistogramHTML(pubs, 7, 1.5, false, true, true);
+            assert.ok(html.includes('Grandes Colaborações'));
+        });
+    });
+
+    test('GC desligada: sem barra GC, e o artigo nao some -- conta no 2o autor', () => {
+        comGc(false, () => {
+            const html = R.generateAuthorRankHistogramHTML(pubs, 7, 1.5, false, true, true);
+            assert.ok(!html.includes('Grandes Colaborações'));
+            // a unica coluna com altura e a do 2o autor: 100% da faixa alta
+            const col2 = html.split('2º Autor')[0].split('1º Autor')[1];
+            assert.ok(/height: 100%/.test(col2), 'o artigo de GC deveria contar no 2o autor');
+        });
+    });
+});

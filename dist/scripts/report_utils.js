@@ -121,6 +121,14 @@ window.JCRReportUtils = {
     return lista.length > 0 && lista.every(cv => this.autoriaConfiavel(cv));
   },
 
+  // A ordem de participacao nos papers deste CV pode ser mostrada? O interruptor geral
+  // (POSICAO_DE_AUTOR_ATIVA) libera para todos; fora dele, ainda vale onde a lista de
+  // autores veio inteira, isto e, no formato antigo do Lattes -- la a posicao de cada
+  // autor e exata. No site novo a lista e cortada e so o 1o autor e confiavel.
+  posicaoConfiavel: function (autoriaOk) {
+    return this.POSICAO_DE_AUTOR_ATIVA || autoriaOk === true;
+  },
+
   urlCurriculo: function (idOuLink) {
     const t = String(idOuLink || '').trim();
     if (!t) return '';
@@ -876,12 +884,12 @@ window.JCRReportUtils = {
     `;
   },
 
-  generateAuthorRankHistogramHTML: function(publications, highVal = 7.0, lowVal = 1.5, showLast = true, showGc = true) {
-    if (!this.POSICAO_DE_AUTOR_ATIVA) {
+  generateAuthorRankHistogramHTML: function(publications, highVal = 7.0, lowVal = 1.5, showLast = true, showGc = true, autoriaOk = false) {
+    if (!this.posicaoConfiavel(autoriaOk)) {
       return `
         <div style="height: 100%; display: flex; flex-direction: column; padding: 15px; margin-top: 10px; background-color: ${this.COLORS.backgroundSubHeader}; border-top: 1px solid ${this.COLORS.border}; box-sizing: border-box;">
           <div style="font-weight: bold; margin-bottom: 8px; color: ${this.COLORS.footerText};">Distribuição por Rank de Autoria</div>
-          <div style="display: flex; flex-grow: 1; align-items: center; justify-content: center; color: #666; font-size: 0.9em;">${this.TEXTO_DESABILITADO}</div>
+          <div style="display: flex; flex-grow: 1; align-items: center; justify-content: center; color: #666; font-size: 0.9em;">${this.TEXTO_SO_NO_ANTIGO}</div>
         </div>
       `;
     }
@@ -893,13 +901,18 @@ window.JCRReportUtils = {
     const gcData = { high: 0, mid: 0, low: 0, none: 0, total: 0 };
     let maxRankFound = 1;
 
+    // A barra GC so sai quando as grandes colaboracoes estao ligadas -- senao o grafico
+    // mostraria um recorte que as tabelas nao mostram. Fora dela, o artigo de 21+ autores
+    // nao some do grafico: entra na sua propria posicao, como qualquer outro.
+    const gcSeparado = showGc !== false && this.GRANDES_COLABORACOES_ATIVAS;
+
     publications.forEach(pub => {
       let category = 'none';
       const impactFactorStr = this.valorJcr(pub);
       
       category = this.faixaDeJcr(impactFactorStr, highVal, lowVal);
 
-      if (pub.hasEtAl) {
+      if (gcSeparado && pub.hasEtAl) {
         gcData[category]++;
         gcData.total++;
       } else {
@@ -966,7 +979,7 @@ window.JCRReportUtils = {
       });
     }
 
-    if (showGc !== false) {
+    if (gcSeparado) {
       columns.push({
         key: 'gc',
         label: 'GC',

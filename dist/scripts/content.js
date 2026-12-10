@@ -941,7 +941,7 @@ function colunaTabelaCv(chave, rotulo, dica) {
 function montarAreaDeGraficos(togglesHTML, lattesInfo, stats, highJcr, lowJcr) {
   const histogramHTML = window.JCRReportUtils.generateHistogramHTML(lattesInfo, highJcr, lowJcr);
   const papersPerYearHTML = window.JCRReportUtils.generatePapersPerYearGraphHTML(lattesInfo, highJcr, lowJcr);
-  const authorRankHistogramHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(lattesInfo, highJcr, lowJcr, AUTORIA_COMPLETA, true);
+  const authorRankHistogramHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(lattesInfo, highJcr, lowJcr, AUTORIA_COMPLETA, true, AUTORIA_COMPLETA);
   const supervisionsPerYearHTML = window.JCRReportUtils.generateSupervisionsPerYearGraphHTML(stats.supervisions);
 
   return `
@@ -1787,7 +1787,7 @@ async function injectReportTable(stats, startYearRecent, startYearLast10, startY
     if (authorRankHistogramContainer) {
       const showLast = selectedRoles ? selectedRoles.last !== false : true;
       const showGc = selectedRoles ? selectedRoles.gc !== false : true;
-      authorRankHistogramContainer.innerHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(filteredLattesInfo, highJcr, lowJcr, showLast && AUTORIA_COMPLETA, showGc);
+      authorRankHistogramContainer.innerHTML = window.JCRReportUtils.generateAuthorRankHistogramHTML(filteredLattesInfo, highJcr, lowJcr, showLast && AUTORIA_COMPLETA, showGc, AUTORIA_COMPLETA);
     }
   }
 
