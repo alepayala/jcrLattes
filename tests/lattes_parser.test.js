@@ -442,3 +442,40 @@ describe('titulacao', () => {
         assert.strictEqual(L._maiorTitulacao(null), null);
     });
 });
+
+// Grande colaboracao e procurada so no trecho dos autores. Procurada no item inteiro,
+// a palavra "collaboration" no titulo de um artigo comum o marcava como GC -- eram 6
+// dos 21 artigos de GC de um banco real, todos estudos SOBRE colaboracao cientifica.
+describe('_trechoDosAutores: grande colaboracao so se procura entre os autores', () => {
+    const titulo = 'Gender differences in scientific collaborations: Women are more egalitarian than men';
+    const ref = 'ARAUJO, E. B. ; ARAUJO, N. A. M. ; MOREIRA, A. A. ; HERRMANN, H. J. ; ANDRADE, J. S. . '
+        + titulo + '. PLoS One, v. 12, p. e0176791, 2017.';
+
+    test('corta a referencia onde o titulo comeca', () => {
+        assert.strictEqual(L._trechoDosAutores(ref, titulo),
+            'ARAUJO, E. B. ; ARAUJO, N. A. M. ; MOREIRA, A. A. ; HERRMANN, H. J. ; ANDRADE, J. S.');
+    });
+
+    test('"collaboration" no titulo nao faz do artigo uma grande colaboracao', () => {
+        assert.strictEqual(L._ehGrandeColaboracao(ref), true, 'no item inteiro a palavra aparece');
+        assert.strictEqual(L._ehGrandeColaboracao(L._trechoDosAutores(ref, titulo)), false);
+    });
+
+    test('a colaboracao que assina o artigo continua valendo', () => {
+        const t = 'Observation of a new particle';
+        const r = 'AAD, G. ; ATLAS COLLABORATION . ' + t + '. Physics Letters B, 2012.';
+        assert.strictEqual(L._ehGrandeColaboracao(L._trechoDosAutores(r, t)), true);
+    });
+
+    test('o "et.al" da lista de autores continua valendo', () => {
+        const t = 'Observation of a new particle';
+        const r = 'AAD, G. ; SILVA, J. ; et.al . ' + t + '. Physics Letters B, 2012.';
+        assert.strictEqual(L._ehGrandeColaboracao(L._trechoDosAutores(r, t)), true);
+    });
+
+    test('sem titulo, ou titulo que nao esta na referencia, devolve o texto inteiro', () => {
+        assert.strictEqual(L._trechoDosAutores(ref, ''), ref);
+        assert.strictEqual(L._trechoDosAutores(ref, 'Outro titulo'), ref);
+        assert.strictEqual(L._trechoDosAutores(null, titulo), '');
+    });
+});

@@ -51,11 +51,13 @@ window.JCRReportUtils = {
   // 2026-11-24: nas listas com "et.al" do Lattes novo é só um mínimo.
   NUMERO_DE_AUTORES_ATIVO: false,
 
-  // Grandes colaborações (coluna GC das tabelas, filtro "Grandes colaborações", marca na
-  // anotação do artigo). Desligadas em 2026-11-24: no Lattes novo o "et.al" não distingue
-  // grande colaboração de lista cortada. Desligadas, a coluna fica com traços, o filtro
-  // fica travado e nenhum artigo é tratado como GC nos filtros de autoria. gcCount e
-  // hasEtAl continuam sendo calculados e gravados.
+  // Grandes colaborações (coluna GC das tabelas, barra GC do histograma de rank, filtro
+  // "Grandes colaborações", marca na anotação do artigo). Desligadas em 2026-11-24: no
+  // Lattes novo o "et.al" não distingue grande colaboração de lista cortada. Religadas
+  // em 2026-12-10 por currículo, como o último autor e a média: no formato antigo o
+  // "et.al" só aparece a partir de 21 autores, então a contagem vale. Onde
+  // autoriaConfiavel(cv) é falsa a coluna fica com traços, o filtro fica travado e
+  // nenhum artigo é tratado como GC. gcCount e hasEtAl são gravados dos dois jeitos.
   GRANDES_COLABORACOES_ATIVAS: true,
 
   // Rank alvo em vigor: o pedido, ou 1 enquanto a posição de autoria está desligada.
@@ -68,9 +70,9 @@ window.JCRReportUtils = {
   // Mostrado onde o indicador existe, mas este CV veio do Lattes novo.
   TEXTO_SO_NO_ANTIGO: 'Indisponível: currículo lido na nova Plataforma Lattes, que corta a lista de autores',
 
-  // Grandes colaboracoes: desligadas para todo mundo, e nao so no CV do site novo. No
-  // formato antigo "et.al" significa 21 autores ou mais; no site novo a mesma marca
-  // aparece em artigo comum de lista cortada, e os dois casos ficam indistinguiveis.
+  // Grandes colaboracoes no CV lido no site novo. No formato antigo "et.al" significa
+  // 21 autores ou mais; no site novo a mesma marca aparece em artigo comum de lista
+  // cortada, e os dois casos ficam indistinguiveis.
   //
   // ATENCAO: estes textos vao para atributos title="...". Aspas retas aqui dentro
   // fecham o atributo e o navegador mostra so o comeco da frase -- use as tipograficas
@@ -106,7 +108,14 @@ window.JCRReportUtils = {
   },
 
   // Os indicadores que dependem da lista inteira de autores (ultimo autor, numero
-  // medio de autores) valem neste CV?
+  // medio de autores, grandes colaboracoes, histograma de rank) valem neste CV?
+  //
+  // SOLUCAO TRANSITORIA, ate o CNPq corrigir as listas de autores do site novo. A chave
+  // grava a ORIGEM do CV, nao a confiabilidade: no dia da correcao, os CVs lidos depois
+  // dela continuarao com lidoNoLattesNovo true. A saida sao dois pontos -- esta funcao
+  // passa a decidir so pelos artigos (a deducao abaixo ja separa os lidos antes da
+  // correcao, que guardam o "et.al" cortado) e AUTORIA_COMPLETA, em content.js, vira
+  // verdadeiro. Sem migracao.
   autoriaConfiavel: function (cv) {
     if (!cv) return false;
     if (typeof cv.lidoNoLattesNovo === 'boolean') return !cv.lidoNoLattesNovo;
@@ -906,6 +915,7 @@ window.JCRReportUtils = {
     const rankData = {};
     const lastData = { high: 0, mid: 0, low: 0, none: 0, total: 0 };
     const gcData = { high: 0, mid: 0, low: 0, none: 0, total: 0 };
+    const semPosData = { high: 0, mid: 0, low: 0, none: 0, total: 0 };
     let maxRankFound = 1;
 
     // A barra GC so sai quando as grandes colaboracoes estao ligadas -- senao o grafico
@@ -925,11 +935,18 @@ window.JCRReportUtils = {
       } else {
         let rank = pub.authorRank;
         if (rank === undefined || rank === null || rank < 1) {
-          // Lista com "et.al" do Lattes novo: a posição é indeterminada (-1) e o artigo
-          // fica fora do histograma. Os demais sem posição seguem contados no 1º, como
-          // sempre foi.
-          if (pub.authorsTruncated && !pub.isFirstAuthor) return;
-          rank = 1;
+          // Posicao desconhecida: o nome do pesquisador nao foi achado na lista de
+          // autores (ou a lista veio cortada, no Lattes novo). So conta no 1o quem o
+          // leitor marcou como primeiro autor; os demais vao para a barra "?" -- contados
+          // no 1o, como era, inflavam a barra (37 no grafico contra 13 na tabela, num CV
+          // real) e contradiziam a coluna "1o Autor" ao lado.
+          if (pub.isFirstAuthor === true) {
+            rank = 1;
+          } else {
+            semPosData[category]++;
+            semPosData.total++;
+            return;
+          }
         }
         if (rank > maxRankFound) maxRankFound = rank;
 
@@ -972,7 +989,7 @@ window.JCRReportUtils = {
     }
 
     const histogramMax = Math.max(0, ...rankColumns.map(c => c.data.total));
-    const scaleMax = histogramMax > 0 ? histogramMax : Math.max(1, lastData.total, gcData.total);
+    const scaleMax = histogramMax > 0 ? histogramMax : Math.max(1, lastData.total, gcData.total, semPosData.total);
 
     const columns = [...rankColumns];
 
@@ -993,6 +1010,17 @@ window.JCRReportUtils = {
         title: 'Grandes Colaborações (et al.)',
         isSpecial: true,
         data: gcData
+      });
+    }
+
+    // So aparece quando ha algum: na maioria dos CVs a barra ficaria vazia.
+    if (semPosData.total > 0) {
+      columns.push({
+        key: 'semPos',
+        label: '?',
+        title: 'Posição não identificada (o nome do pesquisador não foi encontrado na lista de autores)',
+        isSpecial: true,
+        data: semPosData
       });
     }
 

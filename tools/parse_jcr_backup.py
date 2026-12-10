@@ -105,6 +105,32 @@ class CVData:
         }
 
     @property
+    def read_from_new_lattes(self) -> Optional[bool]:
+        '''De que formato do Lattes veio o curriculo (campo lidoNoLattesNovo): False no
+        formato antigo, True na pagina nova e na API. None em registro anterior a esse
+        campo -- ai vale a deducao de authorship_reliable.'''
+        v = self.raw_data.get('lidoNoLattesNovo')
+        return v if isinstance(v, bool) else None
+
+    @property
+    def authorship_reliable(self) -> bool:
+        '''Os dados de autoria dos artigos (authorCount, authorRank fora do 1o lugar,
+        hasEtAl, e o que se calcula deles: ultimo autor, media de autores, grandes
+        colaboracoes) valem neste curriculo? Copia de autoriaConfiavel, de
+        report_utils.js: a nova Plataforma Lattes corta a lista de autores de parte dos
+        artigos ("et.al"), e a extensao so mostra esses indicadores nos CVs lidos no
+        formato antigo. Com False, use dos artigos apenas "e o 1o autor"
+        (authorRank == 1). Solucao transitoria, ate o CNPq corrigir as listas.
+
+        Sem o campo lidoNoLattesNovo, deduz pelos artigos: "et.al" na referencia com
+        hasEtAl falso so sai do site novo (o leitor antigo marca hasEtAl em qualquer
+        "et.al").'''
+        lido = self.read_from_new_lattes
+        if lido is not None:
+            return not lido
+        return not any(author_list_truncated(p) for p in self.publications)
+
+    @property
     def rid_updated_at(self) -> str:
         """Quando os dados do ResearcherID foram buscados (ISO, campo ridUpdatedAt); '' se
         nunca foram ou se o registro e anterior a esse campo."""
@@ -123,6 +149,15 @@ class BackupContents:
     skeletons: int = 0
     duplicates: int = 0
     ignored: int = 0
+
+
+def author_list_truncated(pub: Dict[str, Any]) -> bool:
+    '''A lista de autores deste artigo veio cortada pela nova Plataforma Lattes? Copia
+    de listaDeAutoresCortada, de report_utils.js: "et.al" literal na referencia de um
+    artigo que nao esta marcado como grande colaboracao (hasEtAl).'''
+    if not isinstance(pub, dict) or pub.get('hasEtAl'):
+        return False
+    return 'et.al' in str(pub.get('reference') or '')
 
 
 def normalize_name(s: Any) -> str:

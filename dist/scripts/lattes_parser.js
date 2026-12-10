@@ -40,6 +40,16 @@
         return t.includes('et.al') || t.toUpperCase().includes('COLLABORATION');
     }
 
+    // Trecho da referencia que traz os autores: tudo o que vem antes do titulo. Sem
+    // titulo, ou se ele nao aparece na referencia, devolve o texto inteiro -- o corte
+    // nao e possivel e vale o que sempre valeu.
+    function _trechoDosAutores(referencia, titulo) {
+        const bruto = String(referencia || '');
+        if (!titulo) return bruto;
+        const i = bruto.indexOf(titulo);
+        return i === -1 ? bruto : bruto.substring(0, i).replace(/\s*\.\s*$/, '').trim();
+    }
+
     function _anoDoTexto(texto) {
         const m = String(texto || '').match(/\b(19|20)\d{2}\b/);
         return m ? parseInt(m[0], 10) : NaN;
@@ -196,8 +206,6 @@
         const spanAno = elemento.querySelector("span[class='informacao-artigo'][data-tipo-ordenacao='ano']");
         dados.year = spanAno ? parseInt(spanAno.textContent, 10) : _anoDoTexto(elemento.innerText);
 
-        dados.hasEtAl = _ehGrandeColaboracao(elemento.innerText);
-
         const elemCvuri = elemento.querySelector('[cvuri]');
         const doCvuri = elemCvuri ? _dadosDoCvuri(elemCvuri.getAttribute('cvuri')) : { titulo: '', periodico: '', issn: '', doi: '' };
         dados.paperTitle = doCvuri.titulo;
@@ -205,11 +213,13 @@
 
         // A lista de autores termina onde o título começa; sem esse corte, título e
         // periódico entrariam na contagem.
-        let textoAutores = bruto;
-        if (doCvuri.titulo) {
-            const i = bruto.indexOf(doCvuri.titulo);
-            if (i !== -1) textoAutores = bruto.substring(0, i).replace(/\s*\.\s*$/, '').trim();
-        }
+        const textoAutores = _trechoDosAutores(bruto, doCvuri.titulo);
+        // Grande colaboracao e procurada so entre os autores. Procurada no item inteiro,
+        // a palavra COLLABORATION no TITULO de um artigo comum ("Gender differences in
+        // scientific collaborations") o marcava como grande colaboracao: contava na GC,
+        // gravava 21 autores e saia da media e do "ultimo autor". O leitor do site novo
+        // ja olhava so os autores; as duas fontes precisam concordar.
+        dados.hasEtAl = _ehGrandeColaboracao(textoAutores);
         const autores = _contarAutores(textoAutores);
         const ordem = _ordemDoAutor(autores, _autorDestacado(elemento), op.apelidos);
 
@@ -669,6 +679,7 @@
         _orcid: _orcid,
         // expostas para teste
         _ehGrandeColaboracao: _ehGrandeColaboracao,
+        _trechoDosAutores: _trechoDosAutores,
         _anoDoTexto: _anoDoTexto,
         _contarAutores: _contarAutores,
         _ordemDoAutor: _ordemDoAutor,

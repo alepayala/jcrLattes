@@ -1923,3 +1923,27 @@ describe('grandes colaborações: contagem só vale no CV do formato antigo', ()
         });
     });
 });
+
+// O CSV lia o valor gravado direto, sem o portao da tabela: ultimo autor e GC de um CV
+// lido no Lattes novo saiam com numero na planilha e com traco na tela.
+describe('_csvDosCvs: último autor e GC seguem o portão da tabela', () => {
+    const colunas = (cvs) => {
+        const linhas = B._csvDosCvs(cvs, B._formatoCsv('en-US')).split('\r\n');
+        const cab = linhas[0].slice(1, -1).split('","');
+        return linhas.slice(1, -1).map(l => {
+            const campos = l.slice(1, -1).split('","');
+            return { ult: campos[cab.indexOf('Últ. Autor')], gc: campos[cab.indexOf('GC (et al)')],
+                     primeiro: campos[cab.indexOf('1º Autor')] };
+        });
+    };
+    const antigo = { name: 'Ana Lins', firstAuthorCount: 4, lastAuthorCount: 12, gcCount: 3, lidoNoLattesNovo: false };
+    const novo = { name: 'Bruno Sa', firstAuthorCount: 4, lastAuthorCount: 12, gcCount: 3, lidoNoLattesNovo: true };
+
+    test('CV do formato antigo exporta os números', () => {
+        assert.deepStrictEqual(colunas([antigo])[0], { ult: '12', gc: '3', primeiro: '4' });
+    });
+
+    test('CV do site novo exporta célula vazia — nem número, nem traço, nem zero', () => {
+        assert.deepStrictEqual(colunas([novo])[0], { ult: '', gc: '', primeiro: '4' });
+    });
+});

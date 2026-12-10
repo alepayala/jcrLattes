@@ -8197,7 +8197,11 @@ window.JCRDBTools = {
         const linhas = [colunas.map(m => campo(m.label.replace(/(\r\n|\n|\r)/gm, ' '))).join(f.separador)];
         (Array.isArray(cvs) ? cvs : []).forEach(cv => {
             linhas.push(colunas.map(m => {
-                const bruto = m.de ? m.de(cv) : cv[m.key];
+                // Mesmo portao da tabela (_valorColuna): ultimo autor e GC de um CV lido
+                // no Lattes novo nao saem. Na tela e um traco; aqui a celula fica vazia,
+                // que o Excel nao confunde com zero nem com texto.
+                let bruto = m.de ? m.de(cv) : this._valorColuna(cv, m.key);
+                if (bruto === '—') bruto = '';
                 let val = (bruto !== undefined && bruto !== null) ? String(bruto) : '';
                 // O ID Lattes tem 16 digitos e o Excel so guarda 15: lido como numero, o
                 // ultimo digito vira zero. Na forma ="..." o Excel o mantem como texto.

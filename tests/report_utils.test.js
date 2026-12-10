@@ -1796,3 +1796,44 @@ describe('histograma: com as posições liberadas em geral, a GC ainda olha o cu
         });
     });
 });
+
+// Artigo em que o nome do pesquisador nao foi achado na lista de autores (posicao -1).
+// Contado no 1o, como era, inflava a barra: num CV real o grafico dizia 37 e a tabela
+// ao lado, 13.
+describe('histograma: posição desconhecida tem barra própria', () => {
+    const barra = (html, titulo) => {
+        const m = html.match(new RegExp(titulo + '[^:]*: (\\d+) publica'));
+        return m ? parseInt(m[1], 10) : null;
+    };
+    // como o banco grava: authorRank -1, sem isFirstAuthor
+    const pubs = [
+        { jif: 9, authorRank: 1, authorCount: 3 },
+        { jif: 3, authorRank: -1, authorCount: 4 },
+        { jif: 3, authorRank: -1, authorCount: 2 },
+        { jif: 1, authorRank: 2, authorCount: 2 },
+    ];
+
+    test('não entra na barra do 1º autor', () => {
+        const html = R.generateAuthorRankHistogramHTML(pubs, 7, 1.5, false, false, true);
+        assert.strictEqual(barra(html, '1º Autor'), 1);
+        assert.strictEqual(barra(html, 'Posição não identificada'), 2);
+    });
+
+    test('as barras somam o total de artigos', () => {
+        const html = R.generateAuthorRankHistogramHTML(pubs, 7, 1.5, false, false, true);
+        const soma = barra(html, '1º Autor') + barra(html, '2º Autor') + barra(html, 'Posição não identificada');
+        assert.strictEqual(soma, pubs.length);
+    });
+
+    test('sem nenhum artigo assim, a barra não aparece', () => {
+        const html = R.generateAuthorRankHistogramHTML(pubs.filter(p => p.authorRank > 0), 7, 1.5, false, false, true);
+        assert.ok(!html.includes('Posição não identificada'));
+    });
+
+    test('quem o leitor marcou como primeiro autor conta no 1º mesmo sem posição', () => {
+        const html = R.generateAuthorRankHistogramHTML(
+            [{ impactFactor: '9.0', authorRank: -1, isFirstAuthor: true, authorCount: 3 }], 7, 1.5, false, false, true);
+        assert.strictEqual(barra(html, '1º Autor'), 1);
+        assert.ok(!html.includes('Posição não identificada'));
+    });
+});
