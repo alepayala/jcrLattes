@@ -1,4 +1,4 @@
-JCRLattes - Versão 2.0.4
+JCRLattes - Versão 2.0.5
 
 Resumo:
 Injete automaticamente o Fator de Impacto (JCR) em currículos Lattes, gerencie um banco de dados local de pesquisadores, gere relatórios avançados de grupos de pesquisa e analise a produção científica, patentes, autoria e orientações em segundos.
@@ -25,7 +25,7 @@ Principais Funcionalidades:
 
 2. Gerenciamento e Banco de Dados Local:
 * Banco de Dados de Currículos: Salve múltiplos currículos Lattes localmente no seu navegador para consultas futuras e análises comparativas, com visualização nativa do Índice H, do total de citações e da bolsa vigente no CNPq (com o nome completo ao passar o mouse) diretamente na listagem.
-* Consolidação Instantânea de Grupos: Atribua IDs customizados aos currículos para compilar métricas integradas em tempo real. O mesmo campo de ID filtra a tabela do banco: sem currículos marcados, digite ou escolha um ID para ver só os membros daquele grupo. Quem participou do grupo só por um tempo pode ter o período (início e fim) registrado ao receber o ID, e o relatório do grupo conta apenas a produção desse intervalo; o padrão é toda a carreira, aceito com um Enter.
+* Consolidação Instantânea de Grupos: Atribua IDs customizados aos currículos para compilar métricas integradas em tempo real. O mesmo campo de ID filtra a tabela do banco: sem currículos marcados, digite ou escolha um ID para ver só os membros daquele grupo. Quem participou do grupo só por um tempo pode ter o período (início e fim) registrado ao receber o ID, e o relatório do grupo conta apenas a produção desse intervalo; o padrão é toda a carreira, aceito com um Enter. Ao limpar os IDs de um ou de vários currículos, um diálogo mostra quais existem e deixa escolher quais saem.
 * Relatório de Seleção: Gere o resumo e o relatório consolidado apenas dos currículos marcados na tabela, sem precisar criar um ID de grupo — ideal para análises pontuais.
 * Salvamento Simultâneo Confiável: Cada currículo é armazenado individualmente no banco local. Atualize vários CVs em abas paralelas sem risco de um sobrescrever o outro.
 * Deduplicação Inteligente: O relatório de grupo remove de forma automática artigos, patentes e orientações em coautoria/colaboração repetidos entre os membros, gerando métricas reais e não infladas da produção coletiva.
@@ -67,7 +67,7 @@ Como Usar:
 5. ⚠️ Atenção e Avisos Importantes:
 * Extração de Dados: O JCRLattes lê o currículo como a Plataforma Lattes o mostra. Preenchimentos fora do padrão (artigo sem ISSN, título ou ano em campos trocados, nome em citações incompleto) podem gerar inconsistências, e mudanças do CNPq no site podem exigir uma atualização da extensão.
 * Indicadores de Autoria: A nova Plataforma Lattes ainda não mostra a lista completa de autores de parte dos artigos. Nos currículos lidos por ela, só a identificação de primeiro autor fica ativa; os demais indicadores (último autor, posição, número de autores, grandes colaborações) aparecem como desabilitados, com um traço — nunca com um zero. Currículo a currículo: nos que foram lidos no formato antigo, que mostra a lista inteira, o último autor, a média de autores por artigo, as grandes colaborações e o gráfico de Distribuição por Rank de Autoria continuam valendo e aparecem normalmente. Num relatório de grupo os dois só aparecem quando todos os membros vieram do formato antigo, para a soma não misturar bases diferentes.
-* Lista de Artigos Completa: Na nova Plataforma Lattes a lista de artigos é carregada aos poucos, e só por inteiro enquanto a aba está visível. Em currículos longos, mantenha a aba aberta em primeiro plano até o painel terminar de montar.
+* Lista de Artigos Completa: Na nova Plataforma Lattes a lista de artigos é carregada aos poucos, e só por inteiro enquanto a aba está visível. Em currículos longos, mantenha a aba aberta em primeiro plano até o painel terminar de montar. Se a Plataforma Lattes não entregar a lista inteira, a extensão avisa e não grava o currículo, para não substituir um registro completo do banco.
 * ResearcherID, Google Scholar e Scopus: A leitura das citações nessas bases pode falhar conforme as restrições de acesso. O Scopus só é lido quando o argumento da base, no currículo, traz o Scopus ID do autor. Para o ResearcherID, prefira estar logado na Web of Science ou numa rede com acesso institucional (CAFe). Se o Google pedir uma verificação, a extensão não insiste e mantém os últimos valores guardados. As tabelas mostram a data da última atualização, e os dados não são buscados de novo quando o currículo é relido no mesmo dia.
 
 --------------------------------------------------

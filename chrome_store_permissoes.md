@@ -14,7 +14,7 @@
 
 --------------------------------------------------
 
-### 📋 TEXTOS DO FORMULÁRIO — VERSÃO 2.0.4 (cada campo aceita até 1000 caracteres)
+### 📋 TEXTOS DO FORMULÁRIO — VERSÃO 2.0.5 (cada campo aceita até 1000 caracteres)
 
 > O que vai em cada campo da aba "Práticas de privacidade" do console. "downloads" e
 > "Permissão do host" (versão curta) estão nas seções abaixo. O propósito não cita Qualis: a
@@ -59,17 +59,17 @@ A permissão 'scripting' é necessária para ler as métricas públicas do pesqu
 ```
 The extension only reads pages the user can already open; it sends no data anywhere and stores everything locally.
 - buscatextual.cnpq.br, busca-cv-lattes.cnpq.br: the Lattes CV pages (old and new address), where the impact factor of each article is annotated.
-- busca-cv-lattes-api.cnpq.br: the public data service the new Lattes site itself calls; used to refresh CVs already saved in the local database, at the user's request, without opening one tab per CV.
+- busca-cv-lattes-api.cnpq.br: the public data service the new Lattes site itself calls; used, on the CV page the user is viewing, to get the complete article list when the page has not loaded all of it.
 - researcherid.com, webofscience.com, scholar.google.com, scopus.com: the researcher's public profile, whose address or ID is given in the CV; read to get the h-index, citations and number of publications (at most once a day per researcher).
 - efomento.cnpq.br, anexosform.cnpq.br, plsql1.cnpq.br: CNPq's grant system. For authorized reviewers only, reads the judgment spreadsheet, proposal PDFs and archived CVs they already have access to, and organizes them locally.
 ```
 
-Em português (971 caracteres):
+Em português (994 caracteres):
 
 ```
 A extensão só lê páginas que o usuário já consegue abrir; não envia dados a lugar nenhum e guarda tudo localmente.
 - buscatextual.cnpq.br, busca-cv-lattes.cnpq.br: as páginas do currículo Lattes (endereço antigo e novo), onde o fator de impacto de cada artigo é anotado.
-- busca-cv-lattes-api.cnpq.br: serviço de dados públicos que o próprio site novo do Lattes consulta; usado para atualizar currículos já salvos no banco local, a pedido do usuário, sem abrir uma aba por currículo.
+- busca-cv-lattes-api.cnpq.br: serviço de dados públicos que o próprio site novo do Lattes consulta; usado, na página do currículo que o usuário está vendo, para obter a lista completa de artigos quando a página não a carregou inteira.
 - researcherid.com, webofscience.com, scholar.google.com, scopus.com: perfil público do pesquisador, cujo endereço ou ID consta no currículo; lido para obter índice h, citações e número de publicações (no máximo uma vez por dia por pesquisador).
 - efomento.cnpq.br, anexosform.cnpq.br, plsql1.cnpq.br: sistema de fomento do CNPq. Só para avaliadores autorizados: lê a planilha de julgamento, os PDFs das propostas e os currículos arquivados a que já têm acesso, e os organiza localmente.
 ```
@@ -82,9 +82,9 @@ A extensão só lê páginas que o usuário já consegue abrir; não envia dados
 > * `busca-cv-lattes.cnpq.br` — the new Lattes CV pages (the platform's new address). Same
 >   use: the extension annotates the CV the user is viewing.
 > * `busca-cv-lattes-api.cnpq.br` — the public data service that the new Lattes site itself
->   calls to display a CV. The extension reads the same public CV data from it to refresh
->   CVs already saved in the user's local database, when the user asks for it, without
->   opening one tab per CV. No login, no data sent.
+>   calls to display a CV. On the CV page the user is viewing, the extension reads the same
+>   public data from it to get the complete article list when the page has not loaded all of
+>   it. No login, no data sent.
 > * `scholar.google.com` — when the CV itself gives the address of the researcher's public
 >   Google Scholar profile, the extension opens that profile to read the public h-index,
 >   i10-index, citation count and number of publications. At most once a day per researcher.
@@ -109,9 +109,9 @@ A extensão só lê páginas que o usuário já consegue abrir; não envia dados
 > * `busca-cv-lattes.cnpq.br` — as páginas de currículo do Lattes novo (novo endereço da
 >   plataforma). Mesmo uso: anotar o currículo que o usuário está vendo.
 > * `busca-cv-lattes-api.cnpq.br` — o serviço de dados públicos que o próprio site novo do
->   Lattes consulta para mostrar um currículo. A extensão lê dele os mesmos dados públicos
->   para atualizar currículos já salvos no banco local, a pedido do usuário, sem abrir uma
->   aba por currículo. Sem login, sem envio de dados.
+>   Lattes consulta para mostrar um currículo. Na página do currículo que o usuário está
+>   vendo, a extensão lê dele os mesmos dados públicos para obter a lista completa de artigos
+>   quando a página não a carregou inteira. Sem login, sem envio de dados.
 > * `scholar.google.com` — quando o próprio currículo informa o endereço do perfil público do
 >   pesquisador no Google Scholar, a extensão abre esse perfil para ler o índice h, o i10, as
 >   citações e o número de publicações, todos públicos. No máximo uma vez por dia por pesquisador.
