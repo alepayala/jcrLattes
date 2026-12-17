@@ -289,6 +289,33 @@ window.JCRDBTools = {
         return r;
     },
 
+    // IDs de grupo de um conjunto de CVs, para o dialogo de limpar IDs: cada ID com
+    // quantos CVs do conjunto o tem; todos = todos os CVs o tem.
+    _idsDoConjunto: function (cvs) {
+        const lista = Array.isArray(cvs) ? cvs : [];
+        const conta = new Map();
+        lista.forEach(cv => {
+            new Set(String(cv && cv.customId || '').split(',').map(s => s.trim()).filter(Boolean))
+                .forEach(id => conta.set(id, (conta.get(id) || 0) + 1));
+        });
+        return [...conta.keys()]
+            .sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base', numeric: true }))
+            .map(id => ({ id, quantos: conta.get(id), todos: conta.get(id) === lista.length }));
+    },
+
+    // Tira do CV os IDs de `remover` (e os periodos deles). Devolve true se mudou algo.
+    _removerIdsDoCv: function (cv, remover) {
+        if (!cv) return false;
+        const tirar = new Set((Array.isArray(remover) ? remover : []).map(s => String(s).trim()));
+        const atuais = String(cv.customId || '').split(',').map(s => s.trim()).filter(Boolean);
+        const ficam = atuais.filter(id => !tirar.has(id));
+        if (ficam.length === atuais.length) return false;
+        cv.customId = ficam.join(', ');
+        const periodos = this._periodosSoDosIds(cv.idPeriodos, cv.customId);
+        if (Object.keys(periodos).length) cv.idPeriodos = periodos; else delete cv.idPeriodos;
+        return true;
+    },
+
     // O CV como o grupo `id` o ve: sem periodo, o proprio CV; com periodo, uma copia
     // so com artigos, patentes, eventos e orientacoes concluidas dentro dele. Itens
     // sem ano ficam de fora (nao da para saber se caem no periodo), e as orientacoes
@@ -2832,6 +2859,107 @@ window.JCRDBTools = {
         });
     },
 
+    // Dialogo "Limpar IDs": uma caixa por ID de grupo dos CVs escolhidos. Marcada = todos
+    // os CVs tem o ID; cinza (indeterminada) = so alguns. A caixa desmarcada indica o ID
+    // a tirar de todos os CVs que o tem; a cinza, clicada, alterna entre desmarcada e
+    // cinza (nunca acrescenta o ID a quem nao o tem). Resolve a lista de IDs a tirar, ou
+    // null se cancelado. Sem handler inline: a CSP da pagina da extensao bloqueia.
+    dialogoLimparIds: function (targetTab, cvs) {
+        return new Promise((resolve) => {
+            const alvo = (targetTab && !targetTab.closed && targetTab.document) ? targetTab : window;
+            const doc = alvo.document;
+            if (!doc || !doc.body) { resolve(null); return; }
+            const el = (tag, css, texto) => {
+                const e = doc.createElement(tag);
+                if (css) e.style.cssText = css;
+                if (texto !== undefined) e.textContent = texto;
+                return e;
+            };
+            const lista = Array.isArray(cvs) ? cvs : [];
+            const ids = this._idsDoConjunto(lista);
+            const estiloBtn = 'padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold;';
+
+            const fundo = el('div', 'position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 10000; display: flex; align-items: center; justify-content: center;');
+            const cartao = el('div', 'background: #fff; border-radius: 8px; padding: 22px; width: min(480px, 92vw); max-height: 90vh; overflow: auto; box-shadow: 0 8px 30px rgba(0,0,0,0.35); font-family: \'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; color: #333; box-sizing: border-box;');
+            const titulo = el('h3', 'margin: 0 0 8px 0; color: #E65100;', '\u{1F9F9} Limpar IDs');
+            const nomeUnico = lista.length === 1 ? (lista[0].name || '') : '';
+            const explica = el('p', 'margin: 0 0 12px 0; font-size: 0.9em; line-height: 1.5; color: #555;');
+            explica.textContent = (nomeUnico ? `${nomeUnico}. ` : `${lista.length} CVs selecionados. `)
+                + 'Desmarque os IDs que devem ser retirados.'
+                + (lista.length > 1 ? ' Caixa cinza: só alguns dos CVs têm o ID.' : '');
+
+            const caixas = el('div', 'display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; padding: 8px 10px; border: 1px solid #FFE0B2; border-radius: 6px; background: #FFFBF5;');
+            const itens = ids.map(info => {
+                const linha = el('label', 'display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.95em;');
+                const cx = doc.createElement('input');
+                cx.type = 'checkbox';
+                const parcial = !info.todos;
+                const fixar = (tirar) => {
+                    cx.checked = !tirar && !parcial;
+                    cx.indeterminate = !tirar && parcial;
+                    nome.style.textDecoration = tirar ? 'line-through' : 'none';
+                    nome.style.color = tirar ? '#c62828' : '#333';
+                };
+                const nome = el('span', '', info.id);
+                const conta = el('span', 'color: #888; font-size: 0.85em;', lista.length > 1 ? `(${info.quantos} de ${lista.length})` : '');
+                const item = { id: info.id, tirar: false, fixar: null };
+                item.fixar = (t) => { item.tirar = t; fixar(t); atualizar(); };
+                cx.addEventListener('click', (e) => {
+                    e.preventDefault();   // o estado e controlado aqui (inclusive o cinza)
+                    setTimeout(() => item.fixar(!item.tirar), 0);
+                });
+                linha.appendChild(cx); linha.appendChild(nome); linha.appendChild(conta);
+                caixas.appendChild(linha);
+                fixar(false);
+                return item;
+            });
+
+            const atalhos = el('div', 'display: flex; gap: 12px; margin-top: 8px; font-size: 0.85em;');
+            const link = (texto, fn) => {
+                const a = el('a', 'color: #1565C0; cursor: pointer; text-decoration: underline;', texto);
+                a.addEventListener('click', fn);
+                return a;
+            };
+            atalhos.appendChild(link('Desmarcar todos', () => itens.forEach(i => i.fixar(true))));
+            atalhos.appendChild(link('Restaurar', () => itens.forEach(i => i.fixar(false))));
+
+            const resumo = el('div', 'margin-top: 10px; font-size: 0.85em; color: #777; min-height: 1.2em;');
+            const barra = el('div', 'display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;');
+            const btnCancelar = el('button', estiloBtn + ' background: #ECEFF1; color: #37474F; border: 1px solid #CFD8DC;', 'Cancelar');
+            const btnLimpar = el('button', estiloBtn + ' background: #E65100; color: white; border: none;', 'Limpar');
+            barra.appendChild(btnCancelar); barra.appendChild(btnLimpar);
+
+            function atualizar() {
+                const tirar = itens.filter(i => i.tirar).map(i => i.id);
+                const afetados = lista.filter(cv => String(cv.customId || '').split(',').map(s => s.trim()).some(id => tirar.includes(id))).length;
+                resumo.textContent = tirar.length
+                    ? `Serão retirados: ${tirar.join(', ')}` + (lista.length > 1 ? ` (${afetados} CV(s) mudam).` : '.')
+                    : 'Nenhum ID desmarcado.';
+                btnLimpar.disabled = tirar.length === 0;
+                btnLimpar.style.opacity = btnLimpar.disabled ? '0.5' : '1';
+            }
+
+            [titulo, explica, caixas, atalhos, resumo, barra].forEach(n => cartao.appendChild(n));
+            fundo.appendChild(cartao);
+            doc.body.appendChild(fundo);
+            atualizar();
+
+            const terminar = (valor) => {
+                if (fundo.parentNode) fundo.parentNode.removeChild(fundo);
+                doc.removeEventListener('keydown', esc);
+                resolve(valor);
+            };
+            const esc = (e) => { if (e.key === 'Escape') terminar(null); };
+            doc.addEventListener('keydown', esc);
+            btnCancelar.addEventListener('click', () => terminar(null));
+            fundo.addEventListener('click', (e) => { if (e.target === fundo) terminar(null); });
+            btnLimpar.addEventListener('click', () => {
+                const tirar = itens.filter(i => i.tirar).map(i => i.id);
+                if (tirar.length) terminar(tirar);
+            });
+        });
+    },
+
     showAlert: function (msg, targetTab = null) {
         if (targetTab && !targetTab.closed && typeof targetTab.alert === 'function') {
             targetTab.alert(msg);
@@ -4156,26 +4284,32 @@ window.JCRDBTools = {
             });
         }
 
+        // Limpa IDs de grupo dos CVs indicados. Um CV com um ID so: limpa direto (como
+        // antes). Com mais de um ID, ou varios CVs (botao do cabecalho): o dialogo mostra
+        // os IDs do conjunto e so os desmarcados saem, de cada CV que os tem.
+        const limparIdsDe = async (alvos, emLote) => {
+            const freshDb = await this.getDB(isProcessoOnly);
+            const cvs = alvos.map(({ name, lattesId, processId }) => freshDb[findCvIndex(freshDb, name, lattesId, processId)])
+                .filter(Boolean);
+            const ids = this._idsDoConjunto(cvs);
+            if (ids.length === 0) {
+                if (emLote) this.showToast('Os CVs selecionados não têm ID.', '#e67e22');
+                return;
+            }
+            const tirar = (!emLote && ids.length === 1) ? [ids[0].id] : await this.dialogoLimparIds(newTab, cvs);
+            if (!tirar || tirar.length === 0) return;
+            const mudados = cvs.filter(cv => this._removerIdsDoCv(cv, tirar));
+            if (mudados.length === 0) return;
+            await this.saveCVs(mudados);
+            this.viewDB(newTab, { processOnly: isProcessoOnly });
+        };
+
         const bulkBtnClear = newTab.document.getElementById('bulk-btn-clear');
         if (bulkBtnClear) {
             bulkBtnClear.addEventListener('click', async () => {
                 const selected = selectedCheckboxData();
                 if (selected.length === 0) return;
-
-                if (newTab.confirm(`Tem certeza que deseja limpar o ID de ${selected.length} CV(s)?`)) {
-                    const freshDb = await this.getDB(isProcessoOnly);
-                    const modifiedCvs = [];
-                    selected.forEach(({ name, lattesId, processId }) => {
-                        const cvIndex = findCvIndex(freshDb, name, lattesId, processId);
-                        if (cvIndex >= 0) {
-                            freshDb[cvIndex].customId = '';
-                            delete freshDb[cvIndex].idPeriodos;
-                            modifiedCvs.push(freshDb[cvIndex]);
-                        }
-                    });
-                    await this.saveCVs(modifiedCvs);
-                    this.viewDB(newTab, { processOnly: isProcessoOnly });
-                }
+                await limparIdsDe(selected, true);
             });
         }
 
@@ -4286,20 +4420,17 @@ window.JCRDBTools = {
             });
         });
 
-        const clearIdBtns = newTab.document.querySelectorAll('.btn-clear-id');
+        // Botao 🧹 da linha (o do cabecalho de grupo, #group-btn-clear, tem a mesma classe
+        // e o seu proprio handler: fica de fora).
+        const clearIdBtns = newTab.document.querySelectorAll('.btn-clear-id:not(#group-btn-clear)');
         clearIdBtns.forEach(btn => {
             btn.addEventListener('click', async (e) => {
-                const name = e.currentTarget.getAttribute('data-name');
-                const lattesId = e.currentTarget.getAttribute('data-lattesid');
-                const processId = e.currentTarget.getAttribute('data-processid');
-                const freshDb = await this.getDB(isProcessoOnly);
-                const cvIndex = findCvIndex(freshDb, name, lattesId, processId);
-                if (cvIndex >= 0) {
-                    freshDb[cvIndex].customId = '';
-                    delete freshDb[cvIndex].idPeriodos;
-                    await this.saveCVs([freshDb[cvIndex]]);
-                    this.viewDB(newTab, { processOnly: isProcessoOnly });
-                }
+                const alvo = e.currentTarget;
+                await limparIdsDe([{
+                    name: alvo.getAttribute('data-name'),
+                    lattesId: alvo.getAttribute('data-lattesid'),
+                    processId: alvo.getAttribute('data-processid')
+                }], false);
             });
         });
 

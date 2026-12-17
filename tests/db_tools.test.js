@@ -1947,3 +1947,50 @@ describe('_csvDosCvs: último autor e GC seguem o portão da tabela', () => {
         assert.deepStrictEqual(colunas([novo])[0], { ult: '', gc: '', primeiro: '4' });
     });
 });
+
+describe('_idsDoConjunto', () => {
+    test('cada ID com quantos CVs o tem; todos so quando o conjunto inteiro tem', () => {
+        const r = B._idsDoConjunto([
+            { customId: 'PPG, DEPTO' },
+            { customId: 'DEPTO, INCT' },
+            { customId: 'DEPTO' }
+        ]);
+        assert.deepStrictEqual(r, [
+            { id: 'DEPTO', quantos: 3, todos: true },
+            { id: 'INCT', quantos: 1, todos: false },
+            { id: 'PPG', quantos: 1, todos: false }
+        ]);
+    });
+    test('ID repetido no mesmo CV conta uma vez; CV sem ID entra no total', () => {
+        const r = B._idsDoConjunto([{ customId: 'A, A' }, { customId: '' }]);
+        assert.deepStrictEqual(r, [{ id: 'A', quantos: 1, todos: false }]);
+    });
+    test('um CV so: todos os seus IDs sao "todos"', () => {
+        assert.ok(B._idsDoConjunto([{ customId: 'A, B' }]).every(i => i.todos));
+    });
+});
+
+describe('_removerIdsDoCv', () => {
+    test('tira so os IDs pedidos, com os periodos deles', () => {
+        const cv = { customId: 'A, B, C', idPeriodos: { A: { inicio: 2020 }, B: { inicio: 2018 } } };
+        assert.strictEqual(B._removerIdsDoCv(cv, ['B']), true);
+        assert.strictEqual(cv.customId, 'A, C');
+        assert.deepStrictEqual(cv.idPeriodos, { A: { inicio: 2020 } });
+    });
+    test('sem periodo restante, idPeriodos sai do registro', () => {
+        const cv = { customId: 'A, B', idPeriodos: { A: { inicio: 2020 } } };
+        B._removerIdsDoCv(cv, ['A']);
+        assert.strictEqual(cv.customId, 'B');
+        assert.strictEqual('idPeriodos' in cv, false);
+    });
+    test('CV sem nenhum dos IDs nao muda', () => {
+        const cv = { customId: 'A' };
+        assert.strictEqual(B._removerIdsDoCv(cv, ['B']), false);
+        assert.strictEqual(cv.customId, 'A');
+    });
+    test('tirar todos deixa o ID vazio', () => {
+        const cv = { customId: 'A, B' };
+        B._removerIdsDoCv(cv, ['A', 'B']);
+        assert.strictEqual(cv.customId, '');
+    });
+});
