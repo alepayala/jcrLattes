@@ -2390,6 +2390,11 @@ window.JCRDBTools = {
         }
 
         if (!this.currentCvData || !this.currentCvData.name) return;
+        // Pagina que nao carregou todos os artigos (ver marcarLeitura em content.js)
+        if (this.leituraIncompleta) {
+            if (!silent) this.showToast('CV não gravado: a lista de artigos não carregou inteira. Recarregue a página.', '#e53935');
+            return;
+        }
 
         // Se o pesquisador pertence a alguma proposta do piccTools, salva EXCLUSIVAMENTE no banco dedicado (jcr_picc_cv:)
         const isPicc = await this.isPiccProposalMember(this.currentCvData.name, this.currentCvData.lattesId);
@@ -2530,13 +2535,19 @@ window.JCRDBTools = {
         if (!silent) this.showToast('CV Salvo no Banco de Dados!');
     },
 
+    // O banco pode ler curriculos pela API? (chaves em lattes_api_parser.js)
+    apiNoBancoAtiva: function () {
+        const api = window.JCRLattesApi;
+        return !!(api && api.ATIVA && api.ATIVA_NO_BANCO !== false);
+    },
+
     // Le um curriculo pela API do Lattes novo (window.JCRLattesApi) e o grava pelo mesmo
     // caminho de um CV aberto na pagina: mesmas estatisticas (calculateReportStats),
     // mesmo extractData e mesmo saveCurrentCV, com todas as protecoes de la (ID de
     // grupo, bolsa ja conhecida, dados do ResearcherID, base do piccTools).
     atualizarCvPelaApi: async function (idLattes) {
         const api = window.JCRLattesApi;
-        if (!api || !api.ATIVA) throw new Error('API do Lattes desligada');
+        if (!this.apiNoBancoAtiva()) throw new Error('API do Lattes desligada');
         const cv = api.lerCurriculo(await api.buscarCurriculo(idLattes));
         if (!cv.identificacao.name) throw new Error('currículo sem identificação');
         const U = window.JCRReportUtils;
@@ -3510,7 +3521,7 @@ window.JCRDBTools = {
                             <option value="portrait"${this.dbPrintOrientation === 'portrait' ? ' selected' : ''}>🖨️ Retrato</option>
                         </select>`}
                         <button id="refreshBtn" class="btn btn-refresh" title="Relê o banco e remonta a tabela">🔄 <span class="rotulo-curto">Atualizar<span class="rotulo-longo"> Lista</span></span></button>
-                        ${isProcessoOnly || !(window.JCRLattesApi && window.JCRLattesApi.ATIVA) ? '' : `<button id="loadListBtn" class="btn btn-export" style="background-color: #16a085;" title="Carrega um conjunto de CVs a partir de uma lista de IDs Lattes ou endereços de currículos, direto da base do CNPq, e marca todos com um ID de grupo">⚡ <span class="rotulo-curto">Carregar<span class="rotulo-longo"> CVs por lista</span></span></button>`}
+                        ${isProcessoOnly || !this.apiNoBancoAtiva() ? '' : `<button id="loadListBtn" class="btn btn-export" style="background-color: #16a085;" title="Carrega um conjunto de CVs a partir de uma lista de IDs Lattes ou endereços de currículos, direto da base do CNPq, e marca todos com um ID de grupo">⚡ <span class="rotulo-curto">Carregar<span class="rotulo-longo"> CVs por lista</span></span></button>`}
                         ${isProcessoOnly ? '' : `<button id="exportBtn" class="btn btn-export" title="Exporta a tabela em CSV, pronta para o Excel. Com CVs marcados, exporta só os marcados; sem nenhum, a lista inteira.">📊 <span class="rotulo-curto">Exportar<span class="rotulo-longo"> (CSV)</span></span></button>`}
                         <button id="exportJsonBtn" class="btn btn-export" style="background-color: #f39c12;" title="Backup do banco inteiro em JSON">📥 <span class="rotulo-curto">Backup<span class="rotulo-longo"> (JSON)</span></span></button>
                         <button id="importJsonBtn" class="btn btn-export" style="background-color: #8e44ad;" title="Restaura o banco a partir de um arquivo JSON de backup">📤 <span class="rotulo-curto">Restaurar<span class="rotulo-longo"> (JSON)</span></span></button>
@@ -3675,7 +3686,7 @@ window.JCRDBTools = {
                     ${isProcessoOnly ? `<button id="bulk-btn-proclist" style="border:1px solid #ccc; border-radius:3px; cursor:pointer; background:#fff; padding:2px 4px;" title="Lista dos números de processo para colar no campo &quot;Processos&quot; da planilha do piccTools (os selecionados ou, sem seleção, todos os da tabela)">📋</button>` : ''}
                     <button id="bulk-btn-delete" style="border:1px solid #ccc; border-radius:3px; cursor:pointer; background:#fff; padding:2px 4px;" title="${isProcessoOnly ? 'Excluir Propostas Selecionadas' : 'Excluir Selecionados'}">🗑️</button>
                     ${isProcessoOnly ? '' : `<button id="bulk-btn-open" style="border:1px solid #ccc; border-radius:3px; cursor:pointer; background:#fff; padding:2px 4px;" title="Abrir CVs selecionados no Lattes para atualizar">🔄</button>`}
-                    ${isProcessoOnly || !(window.JCRLattesApi && window.JCRLattesApi.ATIVA) ? '' : `<button id="bulk-btn-api" style="border:1px solid #ccc; border-radius:3px; cursor:pointer; background:#fff; padding:2px 4px;" title="Atualizar os CVs selecionados direto do Lattes, sem abrir abas">⚡</button>`}
+                    ${isProcessoOnly || !this.apiNoBancoAtiva() ? '' : `<button id="bulk-btn-api" style="border:1px solid #ccc; border-radius:3px; cursor:pointer; background:#fff; padding:2px 4px;" title="Atualizar os CVs selecionados direto do Lattes, sem abrir abas">⚡</button>`}
                 </div>
             </th></tr>`;
 

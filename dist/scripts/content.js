@@ -198,6 +198,7 @@ let listaVirtual = false;
 let observadorDeLotes = null;
 let limiaresAtuais = { high: 7, low: 1.5 };
 let refiltrarArtigos = null;
+let totalEsperado = null;   // producoes do curriculo, segundo a API (prepararPaginaNova)
 
 // Trava das montagens (ver processLattesPage). Declaradas antes de main() rodar: no
 // formato antigo main() chama processLattesPage sem nenhum await antes.
@@ -224,6 +225,25 @@ async function lerCurriculoPelaApi() {
   }
 }
 
+// LEITOR.prepararPagina sabendo quantas producoes esperar (um pedido curto a API, uma vez).
+async function prepararPaginaNova(opcoes) {
+  const api = window.JCRLattesApi;
+  if (totalEsperado === null) {
+    const id = LEITOR._idLattesDoEndereco(location.pathname);
+    totalEsperado = (api && api.ATIVA && id) ? await api.totalDeProducoes(id) : null;
+  }
+  return LEITOR.prepararPagina(document, Object.assign({ totalEsperado }, opcoes));
+}
+
+// A leitura ficou pela metade e nao ha outra fonte: mostra o que ha, mas nao grava, para
+// nao trocar no banco um curriculo inteiro por um sem artigos.
+function marcarLeitura(incompleta) {
+  const DB = window.JCRDBTools;
+  if (!DB) return;
+  DB.leituraIncompleta = incompleta;
+  if (incompleta) DB.showToast('O Lattes não carregou a lista de artigos inteira. Os números estão incompletos e o CV não será gravado. Recarregue a página.', '#e53935');
+}
+
 // Lista que nao cabe na pagina: os artigos vem da API ou, sem ela, de uma varredura que
 // rola a lista uma vez e guarda cada lote.
 async function usarListaInteira() {
@@ -231,7 +251,7 @@ async function usarListaInteira() {
   if (!curriculoPelaApi) curriculoPelaApi = await lerCurriculoPelaApi();
   if (curriculoPelaApi) return;
   const v = await LEITOR.varrerLista(document);
-  if (!v.completo) console.warn('JCR Lattes: a lista de artigos pode estar incompleta.');
+  marcarLeitura(!v.completo);
   curriculoPelaApi = { publications: LEITOR.publicacoesDaVarredura(v, { apelidos: LEITOR.lerApelidos(document) }) };
 }
 
@@ -280,13 +300,16 @@ async function esperarCurriculoNovo() {
     let r = { completo: false, artigos: 0 };
     for (let tentativa = 0; !r.completo && !r.virtual && tentativa < 3; tentativa++) {
       await abaVisivel();
-      r = await LEITOR.prepararPagina(document, { secoes: LEITOR.SECOES_LIDAS });
+      r = await prepararPaginaNova({ secoes: LEITOR.SECOES_LIDAS });
     }
     if (r.virtual) await usarListaInteira();
-    else if (!r.completo) console.warn('JCR Lattes: a lista de artigos pode estar incompleta (' + r.artigos + ' lidos).');
+    else {
+      if (!r.completo) console.warn('JCR Lattes: a lista de artigos pode estar incompleta (' + r.artigos + ' lidos).');
+      marcarLeitura(!r.completo && !curriculoPelaApi);
+    }
     return r;
   };
-  const pronta = await LEITOR.prepararPagina(document, { secoes: LEITOR.SECOES_LIDAS });
+  const pronta = await prepararPaginaNova({ secoes: LEITOR.SECOES_LIDAS });
   if (pronta.virtual) {
     await usarListaInteira();
   } else if (!pronta.completo) {
@@ -295,7 +318,7 @@ async function esperarCurriculoNovo() {
     // pagina e completada e a montagem refeita so com ela (paginaCompletaDepois).
     curriculoPelaApi = await lerCurriculoPelaApi();
     if (curriculoPelaApi) {
-      paginaCompletaDepois = completar().then(() => { if (!listaVirtual) curriculoPelaApi = null; });
+      paginaCompletaDepois = completar().then((r) => { if (r.completo) curriculoPelaApi = null; });
     } else {
       await completar();
     }
@@ -530,7 +553,7 @@ async function montarPaginaDoLattes(nameLink) {
       // chamada cedo, ou o site redesenhou a lista), completa antes de ler. Em aba oculta
       // nao ha como: ai vale a reserva pela API, logo abaixo.
       if (LATTES_NOVO && !listaVirtual && !document.hidden && LEITOR.listaIncompleta(document)) {
-        const r = await LEITOR.prepararPagina(document, { secoes: LEITOR.SECOES_LIDAS });
+        const r = await prepararPaginaNova({ secoes: LEITOR.SECOES_LIDAS });
         if (r.virtual) await usarListaInteira();
       }
       limiaresAtuais = { high: highJcr, low: lowJcr };
@@ -653,7 +676,7 @@ async function checkAndUpdateProponenteLattesId(nameLink, finalStats = null, sup
     // Por isso ela não marca inGeneralDb: quem decide que um CV entra na lista pessoal é
     // saveCurrentCV, que só roda quando o usuário manda salvar (ou ligou o salvamento
     // automático). Marcar aqui enchia o banco geral de membros de equipe.
-    if (window.JCRDBTools.savePiccCV) {
+    if (window.JCRDBTools.savePiccCV && !window.JCRDBTools.leituraIncompleta) {
       await window.JCRDBTools.savePiccCV(piccCvData);
     }
 
@@ -2146,7 +2169,7 @@ async function buildStandaloneCvHtml() {
   let varredura = null;   // lista que nao cabe inteira na pagina
   if (LATTES_NOVO) {
     const fechadas = Array.from(document.querySelectorAll('button.accordion-header[aria-expanded="false"]'));
-    const pronta = await LEITOR.prepararPagina(document, {});
+    const pronta = await prepararPaginaNova({});
     if (pronta.virtual) {
       varredura = await LEITOR.varrerLista(document, { antes: anotarLotesNaPagina });
       pronta.completo = varredura.completo;

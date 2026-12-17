@@ -375,15 +375,16 @@
         const estrutura = await json('estrutura');
         const sequencias = await json('producao/sequencias');
         const seqs = Array.isArray(sequencias && sequencias.seqs) ? sequencias.seqs : [];
-        const producao = [];
-        for (let i = 0; i < seqs.length; i += lote) {
-            const itens = await json('producao/por-sequencias?idiomaAplicacao=1', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(seqs.slice(i, i + lote))
-            });
-            if (Array.isArray(itens)) producao.push(...itens);
-        }
+        // Os lotes vão juntos, como a própria página do Lattes faz: um de cada vez, um
+        // currículo de 951 produções levou 28 s com o CNPq lento (2026-12).
+        const lotes = [];
+        for (let i = 0; i < seqs.length; i += lote) lotes.push(seqs.slice(i, i + lote));
+        const respostas = await Promise.all(lotes.map(l => json('producao/por-sequencias?idiomaAplicacao=1', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(l)
+        })));
+        const producao = respostas.filter(Array.isArray).flat();
 
         return {
             estrutura,
@@ -397,13 +398,28 @@
         };
     }
 
+    // Quantas produções o currículo tem, ou null se a API não responder em 10 s.
+    async function totalDeProducoes(idLattes) {
+        try {
+            const pedido = fetch(BASE + idLattes + '/producao/sequencias').then(r => (r.ok ? r.json() : null));
+            const j = await Promise.race([pedido, new Promise(ok => setTimeout(() => ok(null), 10000))]);
+            return j && Array.isArray(j.seqs) ? j.seqs.length : null;
+        } catch (e) { return null; }
+    }
+
     raiz.JCRLattesApi = {
         // Chave geral: com false ninguem chama a API (a extensao segue so com a pagina
         // e com "abrir os CVs em abas"). Desligar quando o CNPq fechar este acesso.
         ATIVA: true,
+        // Leitura em lote a partir da página do banco (⚡ e "Carregar CVs por lista").
+        // Desligada em 2026-12-17: a API passou a recusar (403) o pedido de artigos feito
+        // pela extensão. O código foi mantido de propósito; true religa os dois botões.
+        // Não afeta a página do currículo, que pede de dentro do site e continua atendida.
+        ATIVA_NO_BANCO: false,
         BASE: BASE,
         lerCurriculo: lerCurriculo,
         buscarCurriculo: buscarCurriculo,
+        totalDeProducoes: totalDeProducoes,
         // expostas para teste
         _partesDoArtigo: _partesDoArtigo,
         _publicacaoDoItem: _publicacaoDoItem,

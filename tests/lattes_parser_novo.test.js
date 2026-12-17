@@ -298,3 +298,11 @@ describe('_proximoPasso (lista de producoes em lotes)', () => {
         assert.strictEqual(N._proximoPasso(g({ fim: 0, noUltimoLote: 0 }), 0, undefined), 'fim');
     });
 });
+
+describe('_somaDosTotais (contador do filtro "Tipo de producao")', () => {
+    test('soma os tipos e ignora "Todos"', () => {
+        assert.strictEqual(N._somaDosTotais(['Todos', ' Produção Bibliográfica (636) ', 'Produção Técnica (25)']), 661);
+        assert.strictEqual(N._somaDosTotais(['Produção Bibliográfica (1.203)']), 1203);
+        assert.strictEqual(N._somaDosTotais([]), 0);
+    });
+});

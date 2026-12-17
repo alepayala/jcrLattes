@@ -531,6 +531,8 @@
      *                extensão pede só as que lê, para mexer o mínimo na página.
      * opcoes.espera: pausa em ms entre passos (padrão 350)
      * opcoes.limite: máximo de rolagens (padrão 40)
+     * opcoes.totalEsperado: quantas produções o currículo tem (da API). Com ele, a lista
+     *                só é dada por carregada quando o contador da página chega lá.
      */
     async function prepararPagina(doc, opcoes) {
         const d = doc || document;
@@ -592,6 +594,18 @@
         const itens = () => { const p = d.getElementById('producoes-panel'); return p ? p.querySelectorAll('li').length : 0; };
         if (!pedidas || pedidas.includes('producoes')) await ate(() => itens() > 0 || !!pendente(), tempoMax / 2);
 
+        // Os artigos chegam em pedidos separados, depois da tabela de citações: com o CNPq
+        // lento, o painel ficava parado com 0 artigos e era lido assim (2026-12). O contador
+        // do filtro "Tipo de produção" diz quantas produções já chegaram.
+        const comProducoes = !pedidas || pedidas.includes('producoes');
+        if (comProducoes && op.totalEsperado > 0) {
+            if (!await ate(() => totalCarregado(d) >= op.totalEsperado, tempoMax * 1.5)) {
+                return { secoesAbertas, artigos: elementosDeArtigos(d).length, completo: false, virtual: false };
+            }
+        } else if (comProducoes && op.totalEsperado !== 0) {
+            // sem o total, dá mais tempo a um painel que ainda não mostrou nenhum artigo
+            await ate(() => elementosDeArtigos(d).length > 0, tempoMax / 2);
+        }
         const r = await _percorrerProducoes(d, {
             pausa, limite: op.limite || 40, prazo: tempoMax * 4, pararSeVirtual: true
         });
@@ -778,6 +792,19 @@
         });
     }
 
+    // Soma dos totais escritos como "Produção Bibliográfica (803)".
+    function _somaDosTotais(textos) {
+        return textos.reduce((s, t) => {
+            const m = String(t || '').match(/\((\d[\d.]*)\)\s*$/);
+            return s + (m ? parseInt(m[1].replace(/\./g, ''), 10) : 0);
+        }, 0);
+    }
+
+    // Quantas produções o site já carregou (opções do filtro "Tipo de produção").
+    function totalCarregado(d) {
+        return _somaDosTotais(Array.from(d.querySelectorAll('#f-tipo option')).map(o => o.textContent));
+    }
+
     // Marcador de carga da lista de produções ainda ativo (altura > 0): há itens por
     // carregar. O site o consome quando ele entra na tela.
     function _marcadorPendente(doc) {
@@ -816,6 +843,7 @@
         publicacoesDaVarredura: publicacoesDaVarredura,
         recomporLista: recomporLista,
         _proximoPasso: _proximoPasso,
+        _somaDosTotais: _somaDosTotais,
         elementosDeArtigos: elementosDeArtigos,
         lerPublicacao: lerPublicacao,
         lerIdentificacao: lerIdentificacao,

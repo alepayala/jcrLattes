@@ -1994,3 +1994,35 @@ describe('_removerIdsDoCv', () => {
         assert.strictEqual(cv.customId, '');
     });
 });
+
+describe('saveCurrentCV com leitura incompleta', () => {
+    test('nao grava: o registro bom do banco fica como esta', async () => {
+        const o = { last: B.lastArgs, cv: B.currentCvData, up: B.upsertCV, picc: B.isPiccProposalMember, get: B.getDB };
+        let gravou = 0;
+        B.lastArgs = null; B.currentCvData = { name: 'Ana', lattesId: '1111111111111111' };
+        B.upsertCV = async () => { gravou++; }; B.isPiccProposalMember = async () => false; B.getDB = async () => [];
+        try {
+            B.leituraIncompleta = true; await B.saveCurrentCV(true); assert.strictEqual(gravou, 0);
+            B.leituraIncompleta = false; await B.saveCurrentCV(true); assert.strictEqual(gravou, 1);
+        } finally {
+            delete B.leituraIncompleta; B.lastArgs = o.last; B.currentCvData = o.cv; B.upsertCV = o.up; B.isPiccProposalMember = o.picc; B.getDB = o.get;
+        }
+    });
+});
+
+describe('apiNoBancoAtiva (botoes do banco que leem pela API)', () => {
+    test('ATIVA_NO_BANCO desliga o lote sem pedir nada a API', async () => {
+        const antes = window.JCRLattesApi;
+        let pedidos = 0;
+        window.JCRLattesApi = { ATIVA: true, ATIVA_NO_BANCO: false, buscarCurriculo: async () => { pedidos++; } };
+        try {
+            assert.strictEqual(B.apiNoBancoAtiva(), false);
+            await assert.rejects(B.atualizarCvPelaApi('1111111111111111'), /desligada/);
+            assert.strictEqual(pedidos, 0);
+            window.JCRLattesApi.ATIVA_NO_BANCO = true;
+            assert.strictEqual(B.apiNoBancoAtiva(), true);
+            window.JCRLattesApi.ATIVA = false;
+            assert.strictEqual(B.apiNoBancoAtiva(), false);
+        } finally { window.JCRLattesApi = antes; }
+    });
+});
