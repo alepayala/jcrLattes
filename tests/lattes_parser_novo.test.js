@@ -275,3 +275,26 @@ describe('_idScopusDoArgumento', () => {
         assert.strictEqual(N._idScopusDoArgumento(null), '');
     });
 });
+
+// O site so mantem na pagina os lotes de 200 artigos perto da tela.
+describe('_proximoPasso (lista de producoes em lotes)', () => {
+    const g = (x) => Object.assign({ inicio: 1, fim: 200, noUltimoLote: 200, alturaTopo: 0, alturaBase: 0 }, x);
+    test('lote cheio sem marcador nao prova que a lista acabou: sonda uma vez', () => {
+        assert.strictEqual(N._proximoPasso(g(), 200, undefined), 'sondar');
+        assert.strictEqual(N._proximoPasso(g(), 200, 200), 'fim');
+    });
+    test('marcador de baixo com altura: ha mais lotes', () => {
+        assert.strictEqual(N._proximoPasso(g({ alturaBase: 7000 }), 200, 200), 'descer');
+    });
+    test('ultimo lote pequeno: acabou', () => {
+        assert.strictEqual(N._proximoPasso(g({ fim: 60, noUltimoLote: 60 }), 60, undefined), 'fim');
+    });
+    test('lotes de cima fora da pagina: so sobe se ainda faltarem', () => {
+        const x = g({ inicio: 401, fim: 680, noUltimoLote: 80, alturaTopo: 39884 });
+        assert.strictEqual(N._proximoPasso(x, 600, undefined), 'fim');
+        assert.strictEqual(N._proximoPasso(x, 200, undefined), 'subir');
+    });
+    test('grupo vazio nao pede rolagem', () => {
+        assert.strictEqual(N._proximoPasso(g({ fim: 0, noUltimoLote: 0 }), 0, undefined), 'fim');
+    });
+});

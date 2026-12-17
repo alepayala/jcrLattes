@@ -192,6 +192,12 @@ const BUSCAR_SCOPUS = true;
 // (Declarados antes de main() rodar: no formato antigo main() chega a eles sem nenhum await.)
 let curriculoPelaApi = null;
 let paginaCompletaDepois = null;
+// O site nao mantem a lista inteira na pagina (mais de 400 artigos): os numeros saem
+// sempre de curriculoPelaApi e a pagina so e anotada, lote a lote, conforme o usuario rola.
+let listaVirtual = false;
+let observadorDeLotes = null;
+let limiaresAtuais = { high: 7, low: 1.5 };
+let refiltrarArtigos = null;
 
 // Trava das montagens (ver processLattesPage). Declaradas antes de main() rodar: no
 // formato antigo main() chama processLattesPage sem nenhum await antes.
@@ -218,6 +224,39 @@ async function lerCurriculoPelaApi() {
   }
 }
 
+// Lista que nao cabe na pagina: os artigos vem da API ou, sem ela, de uma varredura que
+// rola a lista uma vez e guarda cada lote.
+async function usarListaInteira() {
+  listaVirtual = true;
+  if (!curriculoPelaApi) curriculoPelaApi = await lerCurriculoPelaApi();
+  if (curriculoPelaApi) return;
+  const v = await LEITOR.varrerLista(document);
+  if (!v.completo) console.warn('JCR Lattes: a lista de artigos pode estar incompleta.');
+  curriculoPelaApi = { publications: LEITOR.publicacoesDaVarredura(v, { apelidos: LEITOR.lerApelidos(document) }) };
+}
+
+// Anota os artigos que o site acabou de por na pagina, sem refazer o painel.
+function anotarLotesNaPagina() {
+  if (observadorDeLotes) observadorDeLotes.disconnect();
+  try {
+    annotateLattesPage(limiaresAtuais.high, limiaresAtuais.low, LEITOR.lerApelidos(document));
+    if (refiltrarArtigos) refiltrarArtigos();
+  } finally {
+    if (observadorDeLotes) observadorDeLotes.observe(raizObservada(), { childList: true, subtree: true });
+  }
+}
+
+function observarLotes() {
+  if (observadorDeLotes) observadorDeLotes.disconnect();
+  else {
+    const anotar = debounce(() => { if (!montagemEmCurso) anotarLotesNaPagina(); }, 300);
+    observadorDeLotes = new MutationObserver((mudancas) => {
+      if (mudancas.some(m => Array.from(m.addedNodes).some(n => n.tagName === 'OL' || n.tagName === 'LI'))) anotar();
+    });
+  }
+  observadorDeLotes.observe(raizObservada(), { childList: true, subtree: true });
+}
+
 async function esperarCurriculoNovo() {
   const espera = (ms) => new Promise(r => setTimeout(r, ms));
   while (!(LEITOR.ehPaginaDoCurriculo(location.href) && document.querySelector('h1.nome') &&
@@ -239,21 +278,24 @@ async function esperarCurriculoNovo() {
   });
   const completar = async () => {
     let r = { completo: false, artigos: 0 };
-    for (let tentativa = 0; !r.completo && tentativa < 3; tentativa++) {
+    for (let tentativa = 0; !r.completo && !r.virtual && tentativa < 3; tentativa++) {
       await abaVisivel();
       r = await LEITOR.prepararPagina(document, { secoes: LEITOR.SECOES_LIDAS });
     }
-    if (!r.completo) console.warn('JCR Lattes: a lista de artigos pode estar incompleta (' + r.artigos + ' lidos).');
+    if (r.virtual) await usarListaInteira();
+    else if (!r.completo) console.warn('JCR Lattes: a lista de artigos pode estar incompleta (' + r.artigos + ' lidos).');
     return r;
   };
   const pronta = await LEITOR.prepararPagina(document, { secoes: LEITOR.SECOES_LIDAS });
-  if (!pronta.completo) {
+  if (pronta.virtual) {
+    await usarListaInteira();
+  } else if (!pronta.completo) {
     // Reserva: os artigos que faltam na pagina vem da API do proprio site, para o
     // painel e o banco ja sairem com o curriculo inteiro. Quando a aba aparecer, a
     // pagina e completada e a montagem refeita so com ela (paginaCompletaDepois).
     curriculoPelaApi = await lerCurriculoPelaApi();
     if (curriculoPelaApi) {
-      paginaCompletaDepois = completar().then(() => { curriculoPelaApi = null; });
+      paginaCompletaDepois = completar().then(() => { if (!listaVirtual) curriculoPelaApi = null; });
     } else {
       await completar();
     }
@@ -349,6 +391,7 @@ async function main() {
 
   // Initialize observer
   observer = new MutationObserver((mutations) => {
+    if (listaVirtual) return;   // quem cuida dos lotes e observarLotes
     // Only trigger if mutation is relevant (child list changes or JCR/CVURI attributes)
     const isRelevant = mutations.some(m => {
       if (m.target && m.target.closest && m.target.closest('.jcr-lattes-year-separator')) return false;
@@ -486,14 +529,16 @@ async function montarPaginaDoLattes(nameLink) {
       // Lattes novo: se a lista de artigos ainda tem itens por carregar (a montagem foi
       // chamada cedo, ou o site redesenhou a lista), completa antes de ler. Em aba oculta
       // nao ha como: ai vale a reserva pela API, logo abaixo.
-      if (LATTES_NOVO && !document.hidden && LEITOR.listaIncompleta(document)) {
-        await LEITOR.prepararPagina(document, { secoes: LEITOR.SECOES_LIDAS });
+      if (LATTES_NOVO && !listaVirtual && !document.hidden && LEITOR.listaIncompleta(document)) {
+        const r = await LEITOR.prepararPagina(document, { secoes: LEITOR.SECOES_LIDAS });
+        if (r.virtual) await usarListaInteira();
       }
+      limiaresAtuais = { high: highJcr, low: lowJcr };
       const authorNames = LEITOR.lerApelidos(document);
       let lattesInfo = annotateLattesPage(highJcr, lowJcr, authorNames);
       // Lattes novo com a lista da pagina ainda incompleta (aba em segundo plano): os
       // numeros saem dos artigos lidos pela API; as anotacoes, dos que estao na pagina.
-      if (curriculoPelaApi && lattesInfo && curriculoPelaApi.publications.length > lattesInfo.length) {
+      if (curriculoPelaApi && lattesInfo && (listaVirtual || curriculoPelaApi.publications.length > lattesInfo.length)) {
         console.log(`JCR Lattes: ${lattesInfo.length} artigos na pagina, ${curriculoPelaApi.publications.length} pela API; usando a API para os numeros.`);
         lattesInfo = curriculoPelaApi.publications;
       }
@@ -522,6 +567,7 @@ async function montarPaginaDoLattes(nameLink) {
         await checkAndUpdateProponenteLattesId(nameLink, null, supervisions, patents, []);
       }
     } finally {
+      if (listaVirtual) observarLotes();
       hideLoading();
     }
   });
@@ -1437,7 +1483,7 @@ async function injectReportTable(stats, startYearRecent, startYearLast10, startY
   reportContent.appendChild(toggleContainer);
 
   // --- Cache DB Elements ---
-  const cachedPubElems = Array.from(articlesRoot().querySelectorAll(PAGINA.seletorArtigoAnotado)).map(el => {
+  const artigosNaPagina = () => Array.from(articlesRoot().querySelectorAll(PAGINA.seletorArtigoAnotado)).map(el => {
     const yearStr = el.getAttribute('data-year');
     const rankStr = el.getAttribute('data-author-rank');
     return {
@@ -1451,6 +1497,10 @@ async function injectReportTable(stats, startYearRecent, startYearLast10, startY
       isGc: window.JCRReportUtils.GRANDES_COLABORACOES_ATIVAS && AUTORIA_COMPLETA && el.getAttribute('data-is-gc') === 'true'
     };
   });
+
+  let cachedPubElems = artigosNaPagina();
+  // lista virtual: os artigos na pagina mudam com a rolagem
+  refiltrarArtigos = () => { cachedPubElems = artigosNaPagina(); refreshPubFilters(); };
 
   let lastGraphCutoffYear = null;
 
@@ -2093,14 +2143,20 @@ async function buildStandaloneCvHtml() {
   // as que estavam fechadas. Com a lista de artigos incompleta (aba em segundo plano)
   // nao ha copia: sairia pela metade.
   let abertasParaACopia = [];
+  let varredura = null;   // lista que nao cabe inteira na pagina
   if (LATTES_NOVO) {
     const fechadas = Array.from(document.querySelectorAll('button.accordion-header[aria-expanded="false"]'));
     const pronta = await LEITOR.prepararPagina(document, {});
+    if (pronta.virtual) {
+      varredura = await LEITOR.varrerLista(document, { antes: anotarLotesNaPagina });
+      pronta.completo = varredura.completo;
+    }
     if (!pronta.completo) throw new Error('a página ainda não carregou o currículo inteiro; deixe a aba visível e tente de novo');
     abertasParaACopia = fechadas;
   }
 
   const clone = document.documentElement.cloneNode(true);
+  if (varredura) LEITOR.recomporLista(clone, varredura);
   abertasParaACopia.forEach(botao => {
     if (botao.isConnected && botao.getAttribute('aria-expanded') === 'true') botao.click();
   });
@@ -2271,7 +2327,7 @@ async function saveCvToProposalFolders(nameLink, tentativa = 0) {
   try {
     // Lattes novo com a pagina ainda incompleta (os numeros vieram da API): a copia
     // fica para a proxima passagem, depois que a pagina completar.
-    if (curriculoPelaApi) return;
+    if (curriculoPelaApi && !listaVirtual) return;
 
     const alvos = await DB.findProposalsForResearcher(lattesId, nome);
     if (!alvos || alvos.length === 0) return;   // nao pertence a nenhuma proposta: nada a fazer

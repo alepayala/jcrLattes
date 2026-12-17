@@ -524,7 +524,8 @@
     /**
      * Deixa o currículo inteiro no DOM: abre as seções fechadas do acordeão e rola até
      * os marcadores de carregamento da lista de produções sumirem. Devolve a página à
-     * posição em que estava. Resolve com { secoesAbertas, artigos, completo }.
+     * posição em que estava. Resolve com { secoesAbertas, artigos, completo, virtual };
+     * virtual: o site não mantém a lista inteira na página (ver varrerLista).
      *
      * opcoes.secoes: data-id das seções a abrir (padrão: todas as fechadas). A
      *                extensão pede só as que lê, para mexer o mínimo na página.
@@ -591,29 +592,190 @@
         const itens = () => { const p = d.getElementById('producoes-panel'); return p ? p.querySelectorAll('li').length : 0; };
         if (!pedidas || pedidas.includes('producoes')) await ate(() => itens() > 0 || !!pendente(), tempoMax / 2);
 
-        let voltas = 0, completo = false;
-        let contagem = itens(), paradaDesde = Date.now();
-        const limite = op.limite || 40;
-        const prazoFinal = Date.now() + tempoMax * 4;
-        while (voltas < limite && Date.now() < prazoFinal) {
-            const agora = itens();
-            if (agora !== contagem) { contagem = agora; paradaDesde = Date.now(); }
-            const s = pendente();
-            if (!s) {
-                if (Date.now() - paradaDesde >= 1500) { completo = true; break; }
+        const r = await _percorrerProducoes(d, {
+            pausa, limite: op.limite || 40, prazo: tempoMax * 4, pararSeVirtual: true
+        });
+        janela.scrollTo(rolagem.x, rolagem.y);
+        // De volta ao topo, o site pode descartar os lotes que ficaram longe da tela: com
+        // mais de dois lotes a lista não fica inteira na página, mesmo tendo cabido há pouco.
+        if (r.completo && r.maiorGrupo > LOTE_DO_SITE * 2) {
+            await espera(pausa * 2.5);
+            if (_marcadorPendente(d)) { r.completo = false; r.virtual = true; }
+        }
+        return { secoesAbertas, artigos: elementosDeArtigos(d).length, completo: r.completo, virtual: r.virtual };
+    }
+
+    // ------------------------------------------------------------------
+    // Lista de produções por lotes
+    // ------------------------------------------------------------------
+    // Cada grupo (artigos, livros, ...) é um bloco com um marcador antes e outro depois
+    // dos lotes; cada lote é um <ol start="1|201|401..."> de até 200 itens. O site só
+    // mantém na página os lotes perto da tela: ao descer, tira os de cima e dá a altura
+    // deles ao marcador do topo. Num grupo com mais de dois lotes a lista nunca fica
+    // inteira, e rolar atrás de "o marcador com altura" não termina (visto em 2026-12-17
+    // num CV de 680 artigos).
+    const LOTE_DO_SITE = 200;
+
+    function _gruposDeProducoes(d) {
+        const painel = d.getElementById('producoes-panel');
+        if (!painel) return [];
+        const blocos = [...new Set(Array.from(painel.querySelectorAll('[appintersectionsentinel]')).map(s => s.parentElement))];
+        return blocos.map(bloco => {
+            const filhos = Array.from(bloco.children);
+            const marcadores = filhos.filter(f => f.hasAttribute('appintersectionsentinel'));
+            const ols = filhos.filter(f => f.tagName === 'OL');
+            const lis = (ol) => Array.from(ol.children).filter(f => f.tagName === 'LI');
+            const ultimo = ols[ols.length - 1];
+            const altura = (m) => (m && parseFloat(m.style.height)) || 0;
+            const topo = marcadores[0], base = marcadores.length > 1 ? marcadores[marcadores.length - 1] : null;
+            return {
+                bloco, ols, lis, topo, base,
+                inicio: ols.length ? ols[0].start : 1,
+                fim: ultimo ? ultimo.start + lis(ultimo).length - 1 : 0,
+                noUltimoLote: ultimo ? lis(ultimo).length : 0,
+                alturaTopo: altura(topo), alturaBase: altura(base)
+            };
+        });
+    }
+
+    /**
+     * O que fazer com um grupo. lidosAte: itens 1..lidosAte já lidos; sondadoEm: valor de
+     * `fim` em que o último item já foi posto na tela. 'subir' | 'descer' | 'sondar' | 'fim'.
+     * Sondar: o marcador de baixo só ganha altura depois de o fim da lista chegar perto da
+     * tela; um lote cheio sem marcador não prova que a lista acabou.
+     */
+    function _proximoPasso(g, lidosAte, sondadoEm) {
+        if (g.inicio > lidosAte + 1) return 'subir';
+        if (g.alturaBase > 0) return 'descer';
+        if (g.noUltimoLote >= LOTE_DO_SITE / 2 && sondadoEm !== g.fim) return 'sondar';
+        return 'fim';
+    }
+
+    /**
+     * Rola os grupos até todos estarem inteiros. op: { pausa, limite, prazo,
+     * pararSeVirtual, aoPassar }. Com pararSeVirtual, desiste assim que o site descartar
+     * um lote (virtual = true). aoPassar(grupo, k) é chamado a cada posição, para colher os
+     * itens que estão na página; devolve até que item o grupo está lido.
+     */
+    async function _percorrerProducoes(d, op) {
+        const espera = (ms) => new Promise(r => setTimeout(r, ms));
+        const prazoFinal = Date.now() + op.prazo;
+        const sondado = [], lidos = [];
+        let voltas = 0, melhor = 0, semProgresso = 0, assinatura = '', paradaDesde = Date.now();
+        const r = { completo: false, virtual: false, maiorGrupo: 0 };
+        while (voltas < op.limite && Date.now() < prazoFinal) {
+            const grupos = _gruposDeProducoes(d);
+            const agora = grupos.map(g => g.inicio + '-' + g.fim).join('|');
+            if (agora !== assinatura) { assinatura = agora; paradaDesde = Date.now(); }
+            let alvo = null;
+            for (let k = 0; k < grupos.length; k++) {
+                const g = grupos[k];
+                r.maiorGrupo = Math.max(r.maiorGrupo, g.fim);
+                if (g.inicio > 1 && op.pararSeVirtual) { r.virtual = true; return r; }
+                lidos[k] = op.aoPassar ? op.aoPassar(g, k) : g.fim;
+                const passo = _proximoPasso(g, lidos[k], sondado[k]);
+                if (passo === 'fim') continue;
+                if (passo === 'subir') alvo = { el: g.topo, bloco: 'start' };
+                // Desce até o último item, que traz um lote de cada vez; ir direto ao
+                // marcador solta dois e a página salta de volta. Ele fica para quando o
+                // último item não adianta (ou ainda não há lote nenhum).
+                else if (passo === 'descer' && (!g.ols.length || semProgresso % 2)) alvo = { el: g.base, bloco: 'start' };
+                else { sondado[k] = g.fim; alvo = { el: g.lis(g.ols[g.ols.length - 1]).pop(), bloco: 'end' }; }
+                break;
+            }
+            if (!alvo) {
+                // só conclui com a contagem parada (o conteúdo chega depois do painel)
+                if (Date.now() - paradaDesde >= 1500) { r.completo = true; return r; }
                 await espera(200);
                 continue;
             }
-            // O site carrega o lote seguinte por IntersectionObserver, que não dispara em
-            // aba oculta: insistir seria só esperar. Quem chamou tenta de novo quando a
-            // aba ficar visível (completo = false).
-            if (d.hidden) break;
-            s.scrollIntoView({ block: 'start' });
+            // Em aba oculta o site não carrega lotes: quem chamou tenta de novo depois.
+            if (d.hidden) return r;
+            if (alvo.el) alvo.el.scrollIntoView({ block: alvo.bloco });
             voltas++;
-            await espera(pausa * 2.5);
+            // Olha a lista também durante a espera: o site pode soltar lotes e recolocá-los
+            // em fração de segundo, e uma leitura só por rolagem não veria a troca.
+            const fim = Date.now() + op.pausa * 2.5;
+            while (Date.now() < fim) {
+                await espera(100);
+                const gs = _gruposDeProducoes(d);
+                if (op.pararSeVirtual && gs.some(g => g.inicio > 1)) { r.virtual = true; return r; }
+                if (op.aoPassar) gs.forEach((g, k) => { lidos[k] = op.aoPassar(g, k); });
+                else gs.forEach((g, k) => { lidos[k] = g.fim; });
+            }
+            const total = lidos.reduce((a, b) => a + (b || 0), 0);
+            if (total > melhor) { melhor = total; semProgresso = 0; }
+            else if (++semProgresso >= 8) break;
         }
+        // Rolou sem conseguir completar uma lista de vários lotes: não adianta repetir.
+        if (op.pararSeVirtual && r.maiorGrupo >= LOTE_DO_SITE) r.virtual = true;
+        return r;
+    }
+
+    /**
+     * Lê a lista de produções inteira mesmo quando o site não a mantém toda na página:
+     * percorre os lotes e guarda uma cópia de cada item. opcoes.antes: chamada antes de
+     * copiar itens novos (para anotá-los). Devolve { completo, grupos: [[item1, ...], ...] },
+     * cada item como lista de elementos (separador de ano da extensão, se houver, e o <li>).
+     */
+    async function varrerLista(doc, opcoes) {
+        const d = doc || document;
+        const op = opcoes || {};
+        const janela = d.defaultView || window;
+        const rolagem = { x: janela.scrollX, y: janela.scrollY };
+        const grupos = [];
+        const r = await _percorrerProducoes(d, {
+            pausa: op.espera || 350, limite: op.limite || 200, prazo: op.tempoMax || 180000,
+            aoPassar: (g, k) => {
+                const itens = grupos[k] = grupos[k] || [];
+                if (op.antes && g.fim > itens.length) op.antes();
+                g.ols.forEach(ol => g.lis(ol).forEach((li, i) => {
+                    const n = ol.start - 1 + i;
+                    if (n !== itens.length) return;
+                    const ant = li.previousElementSibling;
+                    const sep = ant && ant.classList.contains('jcr-lattes-year-separator') ? [ant.cloneNode(true)] : [];
+                    itens.push([...sep, li.cloneNode(true)]);
+                }));
+                return itens.length;
+            }
+        });
         janela.scrollTo(rolagem.x, rolagem.y);
-        return { secoesAbertas, artigos: elementosDeArtigos(d).length, completo };
+        return { completo: r.completo, grupos };
+    }
+
+    // Artigos da varredura, lidos como os da página.
+    function publicacoesDaVarredura(varredura, opcoes) {
+        return varredura.grupos.flat()
+            .map(item => item[item.length - 1])
+            .filter(li => li.matches(SELETOR_ARTIGO))
+            .map(li => lerPublicacao(li, opcoes))
+            .filter(p => p && !isNaN(p.year));
+    }
+
+    // Põe a lista inteira numa cópia do documento (a que o usuário salva em HTML).
+    function recomporLista(copia, varredura) {
+        const painel = copia.querySelector('#producoes-panel');
+        if (!painel) return;
+        const blocos = [...new Set(Array.from(painel.querySelectorAll('[appintersectionsentinel]')).map(s => s.parentElement))];
+        blocos.forEach((bloco, k) => {
+            const itens = varredura.grupos[k];
+            const ols = Array.from(bloco.children).filter(f => f.tagName === 'OL');
+            if (!itens || !itens.length || !ols.length) return;
+            const ol = ols[0].cloneNode(false);
+            ol.setAttribute('start', '1');
+            let ano = null;
+            itens.forEach(item => item.forEach(el => {
+                // cada posição da varredura começa com um separador: só vale na troca de ano
+                if (el.tagName !== 'LI') {
+                    if (el.getAttribute('data-year') === ano) return;
+                    ano = el.getAttribute('data-year');
+                }
+                ol.appendChild(el.cloneNode(true));
+            }));
+            ols[0].before(ol);
+            ols.forEach(o => o.remove());
+            Array.from(bloco.children).forEach(f => { if (f.hasAttribute('appintersectionsentinel')) f.style.height = '0px'; });
+        });
     }
 
     // Marcador de carga da lista de produções ainda ativo (altura > 0): há itens por
@@ -650,6 +812,10 @@
         ehPaginaDoCurriculo: ehPaginaDoCurriculo,
         prepararPagina: prepararPagina,
         listaIncompleta: listaIncompleta,
+        varrerLista: varrerLista,
+        publicacoesDaVarredura: publicacoesDaVarredura,
+        recomporLista: recomporLista,
+        _proximoPasso: _proximoPasso,
         elementosDeArtigos: elementosDeArtigos,
         lerPublicacao: lerPublicacao,
         lerIdentificacao: lerIdentificacao,
