@@ -127,12 +127,14 @@
 
     // Bolsa vigente, do bloco BOLSA da resposta "estrutura":
     // { codModalidade: 'PQ', dscModalidade: 'Produtividade em Pesquisa', codCategoria: '1B' }.
-    // Vale para qualquer modalidade: a sigla e a do proprio CNPq. Sem o bloco, tudo vazio.
+    // Vale para qualquer modalidade: a sigla e a do proprio CNPq. Se a resposta traz so o
+    // nome, a sigla sai da lista de modalidades do leitor da pagina; fora da lista, fica
+    // o nome. Sem o bloco, tudo vazio.
     function _bolsa(doc) {
         const b = doc && doc.BOLSA;
         if (!b || typeof b !== 'object') return { texto: '', sigla: '' };
         const cat = limpo(b.codCategoria), dsc = limpo(b.dscModalidade);
-        const mod = limpo(b.codModalidade) || dsc;
+        const mod = limpo(b.codModalidade) || pagina()._siglaDaModalidade(dsc) || dsc;
         if (!mod) return { texto: '', sigla: '' };
         return {
             texto: limpo(`Bolsista de ${dsc || mod} ${cat}`),

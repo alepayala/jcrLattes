@@ -2026,3 +2026,67 @@ describe('apiNoBancoAtiva (botoes do banco que leem pela API)', () => {
         } finally { window.JCRLattesApi = antes; }
     });
 });
+
+// A tabela do banco ficou mais estreita: de cada base (ResearcherID, Google Scholar) so
+// indice H, publicacoes e citacoes, e nenhuma coluna de endereco de perfil. O que saiu
+// da tabela e era dado continua na exportacao CSV.
+describe('colunas da tabela do banco: ResearcherID e Google Scholar enxutos', () => {
+    const naTabela = B.METRICS_CONFIG.filter(m => !m.soNoCsv).map(m => m.key);
+    test('ficam indice H, publicacoes e citacoes de cada base', () => {
+        const dasBases = naTabela.filter(k => /^(rid|scholar)/.test(k));
+        assert.deepStrictEqual(dasBases, ['ridHIndex', 'ridWosPublications', 'ridSumOfTimesCited',
+            'scholarHIndex', 'scholarPublications', 'scholarCitations']);
+    });
+    test('os enderecos dos perfis nao sao mais colunas', () => {
+        assert.ok(!B.METRICS_CONFIG.some(m => m.key === 'researcherIdLink' || m.key === 'googleScholarLink'));
+    });
+    test('"Pubs WoS" passou a se chamar "Pubs RID"', () => {
+        assert.strictEqual(B.METRICS_CONFIG.find(m => m.key === 'ridWosPublications').label, 'Pubs RID');
+        assert.ok(!B.METRICS_CONFIG.some(m => m.label === 'Pubs WoS'));
+    });
+    test('o CSV continua com as colunas que sairam da tabela e com os identificadores', () => {
+        const cv = { name: 'Ana Lins', ridPublications: 41, ridSumOfTimesCitedWithoutSelf: 950,
+            researcherIdLink: 'https://www.researcherid.com/rid/A-1234-2010',
+            googleScholarLink: 'https://scholar.google.com/citations?user=AbCdEf123' };
+        const [titulos, linha] = B._csvDosCvs([cv], B._formatoCsv('en-US')).split('\r\n');
+        const t = titulos.split(','), v = linha.split(',');
+        assert.strictEqual(v[t.indexOf('"Pubs CC"')], '"41"');
+        assert.strictEqual(v[t.indexOf('"Citações RID (sem auto)"')], '"950"');
+        assert.strictEqual(v[t.indexOf('"ResearcherID"')], '"A-1234-2010"');
+        assert.strictEqual(v[t.indexOf('"Google Scholar ID"')], '"AbCdEf123"');
+        assert.ok(t.includes('"Pubs RID"'));
+    });
+});
+
+// Registro gravado com o nome da modalidade por extenso: a tabela ja mostra a sigla.
+describe('_bolsaNaTabela', () => {
+    const leitorAntes = globalThis.window.JCRLattesParserNovo;
+    before(() => { require('./helpers/load.js').lattesNovo(); });
+    after(() => { globalThis.window.JCRLattesParserNovo = leitorAntes; });
+
+    test('nome por extenso vira a sigla do CNPq', () => {
+        assert.strictEqual(B._bolsaNaTabela('Apoio à Difusão do Conhecimento do CNPq - Nível 1C'), 'ADC 1C');
+        assert.strictEqual(B._bolsaNaTabela('Pesquisador visitante 2'), 'PV 2');
+    });
+    test('o que ja e sigla fica como esta (hifen vira espaco, como antes)', () => {
+        assert.strictEqual(B._bolsaNaTabela('PQ 1B'), 'PQ 1B');
+        assert.strictEqual(B._bolsaNaTabela('PQ-2'), 'PQ 2');
+        assert.strictEqual(B._bolsaNaTabela('DT 1D'), 'DT 1D');
+        assert.strictEqual(B._bolsaNaTabela(' GD '), 'GD');
+    });
+    test('modalidade fora da lista fica com o nome', () => {
+        assert.strictEqual(B._bolsaNaTabela('Modalidade inventada 3'), 'Modalidade inventada 3');
+    });
+    test('sem o leitor do Lattes novo na pagina, devolve o valor', () => {
+        const guardado = globalThis.window.JCRLattesParserNovo;
+        globalThis.window.JCRLattesParserNovo = undefined;
+        try {
+            assert.strictEqual(B._bolsaNaTabela('Apoio à Difusão do Conhecimento do CNPq - Nível 1C'),
+                'Apoio à Difusão do Conhecimento do CNPq Nível 1C');
+        } finally { globalThis.window.JCRLattesParserNovo = guardado; }
+    });
+    test('vazio', () => {
+        assert.strictEqual(B._bolsaNaTabela(''), '');
+        assert.strictEqual(B._bolsaNaTabela(null), '');
+    });
+});

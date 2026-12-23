@@ -215,6 +215,22 @@ describe('_linkDoScholar', () => {
     });
 });
 
+describe('_siglaDaModalidade', () => {
+    test('acha a modalidade pelo nome, com ou sem acento e maiusculas', () => {
+        assert.strictEqual(N._siglaDaModalidade('Apoio à Difusão do Conhecimento'), 'ADC');
+        assert.strictEqual(N._siglaDaModalidade('APOIO A DIFUSAO DO CONHECIMENTO'), 'ADC');
+        assert.strictEqual(N._siglaDaModalidade('Pós-Doutorado Sênior'), 'PDS');
+        assert.strictEqual(N._siglaDaModalidade('Produtividade em Desenvolvimento Tecnológico e Extensão Inovadora'), 'DT');
+    });
+    test('nome que sozinho nao decide a modalidade, ou desconhecido, fica sem sigla', () => {
+        assert.strictEqual(N._siglaDaModalidade('Doutorado'), '');
+        assert.strictEqual(N._siglaDaModalidade('Doutorado Sanduíche'), '');
+        assert.strictEqual(N._siglaDaModalidade('Modalidade inventada'), '');
+        assert.strictEqual(N._siglaDaModalidade(''), '');
+        assert.strictEqual(N._siglaDaModalidade(null), '');
+    });
+});
+
 describe('_bolsaDoCartao', () => {
     test('produtividade em pesquisa e em desenvolvimento tecnologico viram PQ e DT', () => {
         assert.strictEqual(N._bolsaDoCartao(' Bolsista de produtividade em pesquisa 1B '), 'PQ 1B');
@@ -229,9 +245,36 @@ describe('_bolsaDoCartao', () => {
         assert.strictEqual(N._bolsaDoCartao('Bolsista de doutorado GD'), 'GD');
         assert.strictEqual(N._bolsaDoCartao('Bolsista de iniciação científica PIBIC'), 'PIBIC');
     });
-    test('outra modalidade fica com o nome que o site escreveu', () => {
-        assert.strictEqual(N._bolsaDoCartao('Bolsista de pesquisador visitante 2'), 'Pesquisador visitante 2');
-        assert.strictEqual(N._bolsaDoCartao('Bolsista de apoio técnico'), 'Apoio técnico');
+    test('o cartao que escreve "do CNPq - Nivel 1C" (caso real: ADC)', () => {
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Apoio à Difusão do Conhecimento do CNPq - Nível 1C'), 'ADC 1C');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Produtividade em Pesquisa do CNPq - Nível 1B'), 'PQ 1B');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Produtividade em Pesquisa do CNPq'), 'PQ');
+    });
+    test('as demais modalidades do CNPq saem pela sigla oficial', () => {
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de pesquisador visitante 2'), 'PV 2');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de apoio técnico'), 'AT');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Pós-Doutorado Júnior do CNPq'), 'PDJ');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Desenvolvimento Científico e Tecnológico Regional do CNPq - Nível C'), 'DCR C');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Fixação e Capacitação de Recursos Humanos do CNPq - Nível C'), 'SET C');
+    });
+    test('o nome mais longo vence o que esta contido nele', () => {
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Pesquisador Visitante Especial do CNPq'), 'PVE');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Apoio Técnico em Extensão no País do CNPq - Nível A'), 'ATP A');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Desenvolvimento Tecnológico e Industrial do CNPq - Nível A'), 'DTI A');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Desenvolvimento Tecnológico em TICs do CNPq - Nível B'), 'DTC B');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Iniciação Científica Júnior do CNPq'), 'ICJ');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Bolsa a Especialista Visitante'), 'BEV');
+    });
+    test('pesquisador senior e a PQ SR, sem nivel repetido', () => {
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Pesquisador Sênior do CNPq'), 'PQ SR');
+    });
+    test('modalidade fora da lista fica com o nome que o site escreveu', () => {
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de modalidade inventada 3'), 'Modalidade inventada 3');
+        assert.strictEqual(N._bolsaDoCartao('Bolsista de Mestrado do CNPq'), 'Mestrado');
+    });
+    test('o que ja e sigla nao muda (a regra e aplicada de novo na tabela do banco)', () => {
+        ['PQ 1B', 'PQ SR', 'DT 2', 'GD', 'ADC 1C', 'PIBIC', 'PQ'].forEach(s =>
+            assert.strictEqual(N._bolsaDoCartao(s), s));
     });
     test('vazio', () => {
         assert.strictEqual(N._bolsaDoCartao(''), '');

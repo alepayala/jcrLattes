@@ -305,20 +305,92 @@
     // modalidade ("Bolsista de doutorado GD"): essa sigla é o que se guarda ("GD"), o
     // mesmo que o leitor da API entrega. Sem sigla nem nome conhecido, fica o nome que o
     // site escreveu. Vazio sem texto.
+    // Modalidades de bolsa do CNPq e suas siglas, como na pagina oficial
+    // (gov.br/cnpq > Bolsas e auxilios > Modalidades, conferida em 2026-12-23). A coluna
+    // Bolsa do banco mostra so a sigla (o texto inteiro fica na dica); modalidade fora
+    // desta lista sai com o nome, que a tabela corta com reticencias.
+    //
+    // Nomes ja normalizados (_semAcento). Ficam de fora os que o nome sozinho nao
+    // decide: "Mestrado" (GM), "Doutorado" (GD), "Doutorado Sanduiche" (SWE no exterior,
+    // SWI na empresa) e "Pos-Doutorado" (PDE) -- nesses o site escreve a sigla no fim, e
+    // e ela que vale. "Pesquisador Senior" (PQ-Sr) sai como "PQ SR", a forma em que o
+    // banco ja guarda essa bolsa. As tres ultimas linhas nao sao da pagina: sao as
+    // formas abreviadas que o Lattes usa para a DT e a DCR.
+    const MODALIDADES_DE_BOLSA = [
+        ['iniciacao cientifica junior', 'ICJ'],
+        ['iniciacao cientifica', 'IC'],
+        ['doutorado sanduiche no pais', 'SWP'],
+        ['pos doutorado junior', 'PDJ'],
+        ['pos doutorado senior', 'PDS'],
+        ['desenvolvimento cientifico e tecnologico regional', 'DCR'],
+        ['pesquisador visitante especial', 'PVE'],
+        ['pesquisador visitante', 'PV'],
+        ['produtividade em pesquisa', 'PQ'],
+        ['pesquisador senior', 'PQ SR'],
+        ['produtividade em desenvolvimento tecnologico', 'DT'],
+        ['apoio tecnico em extensao no pais', 'ATP'],
+        ['apoio tecnico', 'AT'],
+        ['atracao de jovens talentos', 'BJT'],
+        ['graduacao sanduiche', 'SWG'],
+        ['doutorado pleno', 'GDE'],
+        ['mestrado profissional no exterior', 'MPE'],
+        ['estagio senior', 'ESN'],
+        ['estagio/treinamento no exterior', 'BSP'],
+        ['estagio/treinamento no pais', 'BEP'],
+        ['treinamento no exterior', 'SPE'],
+        ['desenvolvimento tecnologico e inovacao no exterior junior', 'DEJ'],
+        ['desenvolvimento tecnologico e inovacao no exterior senior', 'DES'],
+        ['iniciacao tecnologica e industrial', 'ITI'],
+        ['iniciacao tecnologica em tic', 'ITC'],
+        ['pos doutorado empresarial', 'PDI'],
+        ['desenvolvimento tecnologico e industrial', 'DTI'],
+        ['desenvolvimento tecnologico em tic', 'DTC'],
+        ['bolsa a especialista visitante', 'BEV'],
+        ['especialista visitante', 'EV'],
+        ['apoio a difusao do conhecimento', 'ADC'],
+        ['iniciacao ao extensionismo', 'IEX'],
+        ['fixacao e capacitacao de recursos humanos', 'SET'],
+        ['extensao no pais', 'EXP'],
+        ['desenvolvimento cientifico regional', 'DCR'],
+        ['desen. tec', 'DT'],
+        ['desenvolvimento tecnologico', 'DT']
+    // o nome mais longo primeiro: "pesquisador visitante especial" antes de
+    // "pesquisador visitante", "apoio tecnico em extensao no pais" antes de "apoio tecnico"
+    ].sort((a, b) => b[0].length - a[0].length);
+
+    // minusculas, sem acento, hifen como espaco: a forma em que os nomes sao comparados
+    function _semAcento(texto) {
+        return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase().replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    // Sigla da modalidade a partir do nome por extenso; '' se nao esta na lista.
+    function _siglaDaModalidade(nome) {
+        const n = _semAcento(nome);
+        if (!n) return '';
+        const achada = MODALIDADES_DE_BOLSA.find(([modalidade]) => n.includes(modalidade));
+        return achada ? achada[1] : '';
+    }
+
     function _bolsaDoCartao(texto) {
         const t = limpo(texto);
         if (!t) return '';
-        let corpo = t.replace(/^bolsista\s+(?:de|do|da)\s+/i, '');
+        // O cartao escreve de dois jeitos: "Bolsista de produtividade em pesquisa 1B" e
+        // "Bolsista de Apoio a Difusao do Conhecimento do CNPq - Nivel 1C". "do CNPq" e
+        // "- Nivel" saem antes de separar o nivel, senao ficam grudados no nome.
+        let corpo = t.replace(/^bolsista\s+(?:de|do|da)\s+/i, '')
+            .replace(/\s+do\s+CNPq\b/i, '')
+            .replace(/\s*[-\u2013\u2014]?\s*\bN[\u00edi]vel\b\s*:?\s*/i, ' ')
+            .trim();
         let nivel = '';
         const m = corpo.match(/^(.*\S)\s+(SR|[0-9][A-Z]?|[A-Z])$/);
         if (m) { corpo = m[1]; nivel = m[2]; }
-        let sigla = '';
-        if (/produtividade\s+em\s+pesquisa/i.test(corpo)) sigla = 'PQ';
-        else if (/desenvolvimento\s+tecnol|desen\.\s*tec/i.test(corpo)) sigla = 'DT';
-        if (sigla) return nivel ? `${sigla} ${nivel}` : sigla;
-        // modalidade sem categoria: o que vem no fim, em maiúsculas, é a sigla dela
+        // modalidade sem categoria: o que o site escreve no fim, em maiusculas, e a
+        // sigla dela ("Bolsista de doutorado GD") -- vale antes da lista de nomes
         const siglaNoFim = corpo.match(/\s([A-Z]{2,5})$/);
         if (!nivel && siglaNoFim) return siglaNoFim[1];
+        const sigla = _siglaDaModalidade(corpo);
+        if (sigla) return nivel && !sigla.includes(' ') ? `${sigla} ${nivel}` : sigla;
         const nome = corpo.charAt(0).toUpperCase() + corpo.slice(1);
         return nivel ? `${nome} ${nivel}` : nome;
     }
@@ -864,6 +936,7 @@
         _idLattesDoEndereco: _idLattesDoEndereco,
         _linkDoScholar: _linkDoScholar,
         _bolsaDoCartao: _bolsaDoCartao,
+        _siglaDaModalidade: _siglaDaModalidade,
         _idScopusDoArgumento: _idScopusDoArgumento,
         lerIdScopus: lerIdScopus,
         lerLinkDoScholar: lerLinkDoScholar,

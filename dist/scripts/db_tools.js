@@ -1896,6 +1896,19 @@ window.JCRDBTools = {
     },
 
     // Escapa e valida uma URL para uso em atributo href ('' se não for http/https)
+    // Bolsa como a tabela do banco a mostra. O registro gravado antes de o leitor
+    // conhecer a sigla da modalidade traz o nome por extenso ("Apoio a Difusao do
+    // Conhecimento do CNPq - Nivel 1C"): aqui ele ja sai como "ADC 1C", sem esperar o CV
+    // ser lido de novo. So a exibicao: o registro nao muda (ele se corrige na proxima
+    // leitura). Valor curto e sigla, e fica como esta; sem o leitor do Lattes novo na
+    // pagina, tambem.
+    _bolsaNaTabela: function (valor) {
+        const v = String(valor == null ? '' : valor).replace('-', ' ').replace(/\s+/g, ' ').trim();
+        const leitor = window.JCRLattesParserNovo;
+        if (v.length <= 12 || !leitor || typeof leitor._bolsaDoCartao !== 'function') return v;
+        return leitor._bolsaDoCartao(v) || v;
+    },
+
     _safeUrl: function (url) {
         const s = String(url || '');
         return /^https?:\/\//i.test(s) ? this._esc(s) : '';
@@ -1930,17 +1943,19 @@ window.JCRDBTools = {
         { key: 'totalPatents', label: 'Patentes', title: 'Total de patentes e registros', numeric: true },
         { key: 'wosHIndex', label: 'Índice H (WoS)', title: 'Índice H extraído das citações declaradas no Lattes (Web of Science)', division: true, numeric: true },
         { key: 'wosCitations', label: 'Citações (WoS)', title: 'Total de citações da Web of Science extraídas do Lattes', numeric: true },
-        // Division 1 starts here
+        // ResearcherID e Google Scholar: na tabela, so indice H, publicacoes e citacoes
+        // de cada um -- com mais colunas a tabela passava da largura da tela e a barra
+        // de rolagem horizontal fica la embaixo, depois de todos os CVs. As colunas com
+        // soNoCsv continuam no registro e na exportacao CSV. Os enderecos dos perfis
+        // sairam da tabela; seguem no relatorio individual e, no CSV, como identificador.
         { key: 'ridHIndex', label: 'Índice H RID', title: 'Índice H da Web of Science (direto do ResearcherID)', division: true, numeric: true },
-        { key: 'ridWosPublications', label: 'Pubs WoS', title: 'Publicações indexadas na Web of Science (ResearcherID)', numeric: true },
-        { key: 'ridPublications', label: 'Pubs CC', title: 'Publicações da Web of Science Core Collection (ResearcherID)', numeric: true },
+        { key: 'ridWosPublications', label: 'Pubs RID', title: 'Publicações indexadas na Web of Science (ResearcherID)', numeric: true },
+        { key: 'ridPublications', label: 'Pubs CC', title: 'Publicações da Web of Science Core Collection (ResearcherID)', numeric: true, soNoCsv: true },
         { key: 'ridSumOfTimesCited', label: 'Citações RID', title: 'Soma de Vezes Citado (ResearcherID)', numeric: true },
-        { key: 'ridSumOfTimesCitedWithoutSelf', label: 'Citações RID (sem auto)', title: 'Soma de Vezes Citado sem autocitações (ResearcherID)', numeric: true },
-        { key: 'researcherIdLink', label: 'RID Link', title: 'Link para o perfil ResearcherID na Web of Science' },
+        { key: 'ridSumOfTimesCitedWithoutSelf', label: 'Citações RID (sem auto)', title: 'Soma de Vezes Citado sem autocitações (ResearcherID)', numeric: true, soNoCsv: true },
         { key: 'scholarHIndex', label: 'Índice H GS', title: 'Índice H no Google Scholar (lido do perfil)', division: true, numeric: true },
         { key: 'scholarPublications', label: 'Pubs GS', title: 'Publicações listadas no perfil do Google Scholar', numeric: true },
         { key: 'scholarCitations', label: 'Citações GS', title: 'Total de citações no Google Scholar', numeric: true },
-        { key: 'googleScholarLink', label: 'Scholar', title: 'Link para o perfil no Google Scholar, quando o currículo informa o endereço' },
         { key: 'customId', label: 'ID', title: 'ID ou Grupo customizado', customRender: true },
         { key: 'dateAdded', label: 'Atualizado', title: 'Data da última atualização no banco de dados', division: true }
     ],
@@ -3467,9 +3482,11 @@ window.JCRDBTools = {
                     .sort-indicator { margin-left: 3px; font-size: 0.75em; }
                     .division-left { border-left: 1px solid #bbb !important; }
                     .division-right { border-right: 1px solid #bbb !important; }
-                    .rid-link-cell { text-align: center; }
                     .numeric-cell { text-align: center; }
                     .bolsa-cell { min-width: 95px; white-space: nowrap; text-align: center; }
+                    /* Modalidade de bolsa sem sigla conhecida vem por extenso: a etiqueta
+                       corta com reticencias em vez de alargar a tabela; a dica traz tudo. */
+                    .bolsa-etiqueta { max-width: 110px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
                     .executora-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
                     tr:hover { background-color: #f9f9f9; }
                     .name-cell { min-width: 150px; }
@@ -3501,7 +3518,7 @@ window.JCRDBTools = {
                         th:last-child, td:last-child { display: none !important; }
 
                         /* Ícones e controles dentro da tabela */
-                        .sort-indicator, .stale-icon, .rid-link-cell a,
+                        .sort-indicator, .stale-icon,
                         #bulk-id-input, #bulk-id-select, .custom-id-select { display: none !important; }
                         .custom-id-input { border: none !important; background: transparent !important; padding: 0 !important; }
 
@@ -3606,6 +3623,7 @@ window.JCRDBTools = {
             const algumSemAutoria = !isProcessoOnly &&
                 db.some(cv => cv && !cv.isProcesso && !window.JCRReportUtils.autoriaConfiavel(cv));
             this.METRICS_CONFIG.forEach(m => {
+                if (m.soNoCsv) return;
                 if (isProcessoOnly && !proposalAllowedKeys.includes(m.key)) return;
                 if (!isProcessoOnly && processOnlyKeys.includes(m.key)) return;
                 const arrow = this.sortConfig.key === m.key ? (this.sortConfig.ascending ? ' ▲' : ' ▼') : '';
@@ -3701,6 +3719,7 @@ window.JCRDBTools = {
                 tbodyHtml += `<tr>`;
                 tbodyHtml += `<td style="text-align: center;"><input type="checkbox" class="row-checkbox" data-name="${this._esc(cv.name || '')}" data-lattesid="${this._esc(cv.lattesId || '')}" data-processid="${this._esc(cv.processId || '')}" data-needs-update="${this.cvNeedsUpdate(cv) ? 'true' : 'false'}"></td>`;
                 this.METRICS_CONFIG.forEach(m => {
+                    if (m.soNoCsv) return;
                     if (isProcessoOnly && !proposalAllowedKeys.includes(m.key)) return;
                     if (!isProcessoOnly && processOnlyKeys.includes(m.key)) return;
                     const valBruto = this._valorColuna(cv, m.key);
@@ -3778,9 +3797,10 @@ window.JCRDBTools = {
                             }
                         }
 
-                        const displayBolsa = isValid(bolsaVal) ? String(bolsaVal).replace('-', ' ').trim() : '-';
+                        const displayBolsa = isValid(bolsaVal) ? this._bolsaNaTabela(bolsaVal) : '-';
+                        if (!bolsaPorExtenso && isValid(bolsaVal) && displayBolsa !== String(bolsaVal).trim()) bolsaPorExtenso = String(bolsaVal).trim();
                         const badgeHtml = displayBolsa !== '-' 
-                            ? `<span${bolsaPorExtenso ? ` title="${this._esc(bolsaPorExtenso)}"` : ''} style="background: #E8F5E9; color: #2E7D32; border: 1px solid #A5D6A7; font-weight: bold; padding: 3px 10px; border-radius: 4px; font-size: 0.85em; display: inline-block; white-space: nowrap;">${this._esc(displayBolsa)}</span>`
+                            ? `<span class="bolsa-etiqueta" title="${this._esc(bolsaPorExtenso || displayBolsa)}" style="background: #E8F5E9; color: #2E7D32; border: 1px solid #A5D6A7; font-weight: bold; padding: 3px 10px; border-radius: 4px; font-size: 0.85em; display: inline-block; white-space: nowrap;">${this._esc(displayBolsa)}</span>`
                             : `<span style="color: #888; font-weight: bold;">-</span>`;
                         tbodyHtml += `<td${classAttr} style="text-align: center; white-space: nowrap; min-width: 95px;">${badgeHtml}</td>`;
                     } else if (m.key === 'instituicaoExecutora') {
@@ -3813,20 +3833,6 @@ window.JCRDBTools = {
                             count = cv.firstAuthorCount || 0;
                         }
                         tbodyHtml += `<td${classAttr}>${count}</td>`;
-                    } else if (m.key === 'researcherIdLink') {
-                        const safeRid = this._safeUrl(val);
-                        if (safeRid) {
-                            tbodyHtml += `<td class="rid-link-cell"><a href="${safeRid}" target="_blank" title="ResearcherID" style="text-decoration:none; font-size:1.2em;">🔗</a></td>`;
-                        } else {
-                            tbodyHtml += `<td></td>`;
-                        }
-                    } else if (m.key === 'googleScholarLink') {
-                        const safeScholar = this._safeUrl(val);
-                        if (safeScholar) {
-                            tbodyHtml += `<td class="rid-link-cell"><a href="${safeScholar}" target="_blank" title="Perfil no Google Scholar" style="text-decoration:none; font-size:1.2em;">🎓</a></td>`;
-                        } else {
-                            tbodyHtml += `<td></td>`;
-                        }
                     } else if (m.key === 'dateAdded') {
                         const dateStr = val ? new Date(val).toLocaleDateString() : '';
                         tbodyHtml += `<td${classAttr} style="text-align: center; white-space: nowrap;">${dateStr}</td>`;
@@ -8319,10 +8325,10 @@ window.JCRDBTools = {
     _csvDosCvs: function (cvs, formato) {
         const f = formato || this._formatoCsv();
         // a lista so tem CVs: colunas exclusivas de proposta sairiam sempre vazias
-        // As colunas de link da tabela (ResearcherID, Scholar) tambem ficam de fora: no
-        // CSV vai so o identificador de cada base, junto dos demais.
+        // Os enderecos dos perfis (ResearcherID, Scholar) nao sao colunas: no CSV vai so
+        // o identificador de cada base, junto dos demais.
         const daTabela = this.METRICS_CONFIG.filter(m =>
-            !['prioridade', 'faixa', 'instituicaoExecutora', 'teamCount', 'reviewCount', 'researcherIdLink', 'googleScholarLink'].includes(m.key));
+            !['prioridade', 'faixa', 'instituicaoExecutora', 'teamCount', 'reviewCount'].includes(m.key));
         // So no CSV, logo depois do nome: os identificadores do pesquisador em cada
         // base, sem o endereco. `de` tira o identificador do campo do registro.
         const achar = (texto, re) => { const r = String(texto || '').match(re); return r ? r[1] : ''; };

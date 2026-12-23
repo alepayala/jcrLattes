@@ -197,7 +197,10 @@ describe('lerCurriculo e buscarCurriculo', () => {
         assert.strictEqual(pq.fellowshipText, 'Bolsista de Produtividade em Pesquisa 1B');
         assert.strictEqual(pq.fellowshipUnknown, false);
         assert.strictEqual(com({ codCategoria: '2', dscModalidade: 'Pesquisador Visitante', codModalidade: 'PV' }).fellowshipString, 'PV 2');
-        assert.strictEqual(com({ codCategoria: '', dscModalidade: 'Apoio Técnico', codModalidade: '' }).fellowshipString, 'Apoio Técnico');
+        // sem o codigo da modalidade: a sigla sai do nome; nome fora da lista fica como veio
+        assert.strictEqual(com({ codCategoria: '', dscModalidade: 'Apoio Técnico', codModalidade: '' }).fellowshipString, 'AT');
+        assert.strictEqual(com({ codCategoria: '1C', dscModalidade: 'Apoio à Difusão do Conhecimento', codModalidade: '' }).fellowshipString, 'ADC 1C');
+        assert.strictEqual(com({ codCategoria: '', dscModalidade: 'Modalidade Inventada', codModalidade: '' }).fellowshipString, 'Modalidade Inventada');
         assert.strictEqual(com({ codCategoria: '', dscModalidade: 'Doutorado', codModalidade: 'GD' }).fellowshipString, 'GD');
         assert.strictEqual(com(null).fellowshipUnknown, true);
     });
